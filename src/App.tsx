@@ -14,12 +14,35 @@ export default function App() {
 
   return (
     <>
+      <div id="ldr" className="on" role="status" aria-live="polite">
+        <img
+          src="/assets/aistudio/Gemini_Generated_Image_wfpuypwfpuypwfpu__1__0eefccab.jpg"
+          alt="Mini Royale"
+          referrerPolicy="no-referrer"
+          onError={(e) => {
+            (e.currentTarget as HTMLImageElement).style.display = 'none';
+          }}
+        />
+        <div className="ldr-scrim" />
+        <div className="ldr-box">
+          <div className="ldr-kicker">MINI ROYALE · BATTLE ROYALE</div>
+          <h2 id="ldrTxt">CARGANDO MINI ROYALE...</h2>
+          <div className="ldr-track">
+            <i id="ldrBar" />
+          </div>
+          <p id="ldrSub">Preparando isla, texturas y conexión multijugador...</p>
+        </div>
+      </div>
+
       <div id="vig" />
       <div className="h" id="kf" />
       <div className="h" id="elim" />
       <div className="h" id="tl" />
       <div className="h" id="tr">
         60 FPS · res 100%
+      </div>
+      <div id="inputBadge" title="Dispositivo de entrada activo">
+        ⌨️ Teclado
       </div>
       <div className="h" id="bl" />
       <div className="h" id="br" />
@@ -43,6 +66,121 @@ export default function App() {
         }}
       />
       <canvas id="mp" width={600} height={600} />
+
+      <div id="touchHud" aria-label="Controles táctiles">
+        <button type="button" id="tPause" className="tc-top tc-pause" aria-label="Pausa">
+          ||
+        </button>
+        <div className="tc-left-actions">
+          <button type="button" id="tBuild" className="tc-ico" title="Construcción">
+            🧱
+          </button>
+          <button type="button" id="tEmote" className="tc-ico" title="Gestos">
+            💃
+          </button>
+          <button type="button" id="tView" className="tc-ico" title="Cambiar vista">
+            👁
+          </button>
+          <button type="button" id="tInv" className="tc-ico" title="Inventario">
+            🎒
+          </button>
+          <button type="button" id="tPing" className="tc-ico" title="Marcar">
+            📍
+          </button>
+        </div>
+
+        <div id="touchBuildRow" className="tc-build-row">
+          <button type="button" id="tMat" className="tc-pill">
+            🪵 Madera
+          </button>
+          <button type="button" id="tRot" className="tc-pill">
+            ↻ Rotar
+          </button>
+          <button type="button" id="tEdit" className="tc-pill">
+            ▦ Editar
+          </button>
+          <button type="button" id="tRep" className="tc-pill">
+            🔧 Reparar
+          </button>
+        </div>
+
+        <div id="touchJoy" className="tc-joy">
+          <div id="touchKnob" className="tc-knob" />
+        </div>
+
+        <div className="tc-right-cluster">
+          <div className="tc-row-top">
+            <button type="button" id="tDrop" className="tc-act sm">
+              <span>🗑</span>
+              <small>SOLTAR</small>
+            </button>
+            <button type="button" id="tUse" className="tc-act sm">
+              <span>✋</span>
+              <small>USAR</small>
+            </button>
+            <button type="button" id="tAim" className="tc-act sm">
+              <span>🎯</span>
+              <small>APUNTAR</small>
+            </button>
+            <button type="button" id="tFire" className="tc-act fire">
+              <span>🔫</span>
+              <small>DISPARO</small>
+            </button>
+          </div>
+          <div className="tc-row-bot">
+            <button type="button" id="tReload" className="tc-act sm">
+              <span>🔄</span>
+              <small>RECARGAR</small>
+            </button>
+            <button type="button" id="tCrouch" className="tc-act sm">
+              <span>↓</span>
+              <small>AGACHAR</small>
+            </button>
+            <button type="button" id="tJump" className="tc-act md">
+              <span>↑</span>
+              <small>SALTO</small>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="invPanel" role="dialog" aria-label="Inventario de partida">
+        <div className="inv-hd">
+          <h2>INVENTARIO DE PARTIDA</h2>
+          <button type="button" className="uiBtn alt" id="invClose">
+            Cerrar
+          </button>
+        </div>
+        <div id="invMats" className="inv-mats" />
+        <div id="invSlots" className="inv-slots" />
+        <p className="muted" style={{ marginTop: 8 }}>
+          Mando: Cruceta Arriba abrir/cerrar · Izq/Der elegir · ZR equipar · X soltar · B cerrar.
+        </p>
+      </div>
+
+      <div id="editOverlay" role="dialog" aria-label="Editar estructura">
+        <h3>EDITAR ESTRUCTURA</h3>
+        <div className="edit-grid" id="editGrid">
+          {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((idx) => (
+            <button key={idx} type="button" className="edit-cell on" data-ec={idx}>
+              ■
+            </button>
+          ))}
+        </div>
+        <div className="edit-btns">
+          <button type="button" className="uiBtn" id="editConfirm">
+            Confirmar (A)
+          </button>
+          <button type="button" className="uiBtn alt" id="editReset">
+            Restablecer
+          </button>
+          <button type="button" className="uiBtn alt" id="editCancel">
+            Cancelar (B)
+          </button>
+        </div>
+        <p className="muted">Cruceta / ratón mueve · ZR / clic alterna cuadro · A confirma</p>
+      </div>
+
       <div id="rdy">✔ LISTO</div>
       <div className="slotp" id="sl1">
         +<br />
@@ -56,34 +194,71 @@ export default function App() {
         <br />
         amigo
       </div>
-      <div
-        id="help"
-        style={{
-          display: 'none',
-          position: 'fixed',
-          inset: 0,
-          margin: 'auto',
-          width: 'min(520px,90vw)',
-          height: 'fit-content',
-          background: '#101540ee',
-          borderRadius: '12px',
-          padding: '18px',
-          zIndex: 6,
-          lineHeight: 1.7,
-        }}
-      >
-        <b>CONTROLES</b>
-        <br />
-        WASD mover · Shift correr · C agacharse · Espacio saltar/planear · Ratón apuntar · Clic
-        disparar o golpear · Clic derecho apuntar con mira · R recargar · 0/Q pico (empiezas solo
-        con él) · rueda del ratón cambia de arma · B rueda de gestos (1-6) · Esc pausa · 1-5 huecos
-        de armas y curas (con una cura en la mano, mantén el clic) · en la sala, B abre los bailes ·
-        E abre cofres o recoge botín · al abrir, E coge el arma y F la deja · G muestra la
-        construcción, 1-3 elige pieza y clic la coloca (10 madera), G otra vez para salir · golpea
-        árboles con el pico para recoger madera · M/Tab mapa grande · V primera/tercera persona
+      <div id="help" style={{ display: 'none' }}>
+        <div className="help-hd">
+          <b>CONTROLES Y DISPOSITIVO</b>
+          <button type="button" className="uiBtn alt" id="helpClose">
+            Cerrar
+          </button>
+        </div>
+        <div className="gfx-box" style={{ marginBottom: 10 }}>
+          <span className="gfx-lbl">Modo de entrada</span>
+          <div className="gfx-tabs">
+            <button type="button" data-input-pref="auto">
+              Auto
+            </button>
+            <button type="button" data-input-pref="keyboard">
+              Teclado
+            </button>
+            <button type="button" data-input-pref="touch">
+              Táctil
+            </button>
+            <button type="button" data-input-pref="gamepad">
+              Mando
+            </button>
+          </div>
+          <div className="gfx-tabs" style={{ marginTop: 4 }}>
+            <button type="button" data-pad-layout="switch">
+              Mando Switch (B abajo / A der.)
+            </button>
+            <button type="button" data-pad-layout="xbox">
+              Mando Estándar (A abajo / B der.)
+            </button>
+          </div>
+        </div>
+        <div className="help-cols">
+          <div>
+            <b>⌨️ Teclado y Ratón</b>
+            <p>
+              WASD mover · Shift esprintar · C agachar/deslizar · Espacio saltar/trepar/planear ·
+              Clic disparar/picar · Clic dcho apuntar · R recargar · Q/0 pico · 1-5 huecos · E usar
+              cofre/botín/vehículo · F soltar/dejar · G construir (1 pared, 2 suelo, 3 rampa, 4
+              tejado) · Z cambiar material · T rotar · U reparar · H editar · I inventario · B gestos
+              · N marcar · M/Tab mapa · V cámara · Esc pausa.
+            </p>
+          </div>
+          <div>
+            <b>🎮 Mando (Constructor Pro)</b>
+            <p>
+              Stick L mover · L3 esprintar · Stick R cámara · R3 agachar/deslizar (combate) o
+              rotar/mantener reparar (construcción) · B saltar/trepar · ZR disparar / pared · ZL
+              apuntar / escalera · L/R cambiar arma o tejado/suelo · X pico · Y usar/recargar · A
+              construir / mantener editar · Arriba inventario · Abajo gestos · Izquierda material ·
+              Derecha marcar · (-) mapa · (+) pausa.
+            </p>
+          </div>
+          <div>
+            <b>📱 Modo Táctil</b>
+            <p>
+              Joystick izquierdo para moverte (empuja al máximo para esprintar) · desliza en la zona
+              derecha para apuntar · botones de Disparo, Apuntar, Usar, Soltar, Recargar, Agachar y
+              Salto · toca los huecos abajo para cambiar de arma o pieza de construcción.
+            </p>
+          </div>
+        </div>
       </div>
       <div id="nav">
-        <span className="kb">L1</span>
+        <span className="kb">L</span>
         <b style={{ fontSize: '18px', margin: '0 18px 0 6px', alignSelf: 'center' }}>
           MINI ROYALE
         </b>
@@ -108,7 +283,7 @@ export default function App() {
         <span id="pv" title="Abrir inventario de armas" style={{ cursor: 'pointer' }}>
           <i className="vb">V</i> 80
         </span>
-        <span className="kb">R1</span>
+        <span className="kb">R</span>
         <button type="button" id="hp">
           ?
         </button>
@@ -272,6 +447,23 @@ export default function App() {
           Música
         </button>
         <div className="gfx-box">
+          <span className="gfx-lbl">Entrada</span>
+          <div className="gfx-tabs">
+            <button type="button" data-input-pref="auto">
+              Auto
+            </button>
+            <button type="button" data-input-pref="keyboard">
+              Tecla
+            </button>
+            <button type="button" data-input-pref="touch">
+              Táctil
+            </button>
+            <button type="button" data-input-pref="gamepad">
+              Mando
+            </button>
+          </div>
+        </div>
+        <div className="gfx-box">
           <span className="gfx-lbl">Gráficos</span>
           <div className="gfx-tabs">
             <button type="button" data-gfx="ultra">
@@ -297,6 +489,23 @@ export default function App() {
         <button type="button" id="pm">
           MÚSICA
         </button>
+        <div className="gfx-box">
+          <span className="gfx-lbl">Entrada</span>
+          <div className="gfx-tabs">
+            <button type="button" data-input-pref="auto">
+              Auto
+            </button>
+            <button type="button" data-input-pref="keyboard">
+              Tecla
+            </button>
+            <button type="button" data-input-pref="touch">
+              Táctil
+            </button>
+            <button type="button" data-input-pref="gamepad">
+              Mando
+            </button>
+          </div>
+        </div>
         <div className="gfx-box">
           <span className="gfx-lbl">Gráficos</span>
           <div className="gfx-tabs">

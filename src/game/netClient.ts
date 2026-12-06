@@ -72,6 +72,8 @@ export interface NetBuildPiece {
   id: string;
   ownerId: string;
   type: number;
+  mat?: number;
+  editMask?: number;
   x: number;
   y: number;
   z: number;
@@ -220,14 +222,29 @@ export class NetClient {
     this.socket.emit('map:destroyTree', { treeIdx });
   }
 
-  placeBuild(piece: { id: string; type: number; x: number; y: number; z: number; ry: number }) {
+  placeBuild(piece: { id: string; type: number; mat?: number; editMask?: number; x: number; y: number; z: number; ry: number }) {
     if (!this.matchId) return;
     this.socket.emit('map:build', piece);
+  }
+
+  editBuild(id: string, editMask: number) {
+    if (!this.matchId) return;
+    this.socket.emit('map:editBuild', { id, editMask });
+  }
+
+  repairBuild(id: string) {
+    if (!this.matchId) return;
+    this.socket.emit('map:repairBuild', { id });
   }
 
   damageBuild(id: string, dmg: number) {
     if (!this.matchId) return;
     this.socket.emit('map:damageBuild', { id, dmg });
+  }
+
+  sendPing(x: number, y: number, z: number, kind: 'enemy' | 'loc', label: string) {
+    if (!this.matchId) return;
+    this.socket.emit('match:ping', { x, y, z, kind, label });
   }
 
   sendBotSync(botsPayload: unknown[]) {

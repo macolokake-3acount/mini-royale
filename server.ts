@@ -100,6 +100,8 @@ interface BuildPiece {
   id: string;
   ownerId: string;
   type: number;
+  mat: number;
+  editMask: number;
   x: number;
   y: number;
   z: number;
@@ -847,25 +849,49 @@ async function startServer() {
       io.to(`match:${matchId}`).emit('map:treeDestroyed', { treeIdx: idx });
     });
 
-    socket.on('map:build', (data: { id?: string; type?: number; x?: number; y?: number; z?: number; ry?: number }) => {
+    socket.on('map:build', (data: { id?: string; type?: number; mat?: number; editMask?: number; x?: number; y?: number; z?: number; ry?: number }) => {
       const matchId = socketToMatch.get(socket.id);
       const match = matchId ? matches.get(matchId) : null;
       if (!match) return;
       const id = typeof data?.id === 'string' && data.id.length <= 64 ? data.id : `b_${crypto.randomUUID().slice(0, 8)}`;
       if (match.builds.has(id)) return;
+      const mat = clampNum(data?.mat, 0, 2, 0);
+      const maxHp = mat === 2 ? 500 : mat === 1 ? 300 : 150;
       const piece: BuildPiece = {
         id,
         ownerId: socket.id,
-        type: clampNum(data?.type, 0, 2, 0),
+        type: clampNum(data?.type, 0, 3, 0),
+        mat,
+        editMask: clampNum(data?.editMask, 0, 511, 511),
         x: clampNum(data?.x, -700, 700, 0),
         y: clampNum(data?.y, -20, 400, 0),
         z: clampNum(data?.z, -700, 700, 0),
         ry: clampNum(data?.ry, -10, 10, 0),
-        hp: 150,
-        maxHp: 150,
+        hp: maxHp,
+        maxHp,
       };
       match.builds.set(id, piece);
       io.to(`match:${matchId}`).emit('map:built', piece);
+    });
+
+    socket.on('map:editBuild', (data: { id?: string; editMask?: number }) => {
+      const matchId = socketToMatch.get(socket.id);
+      const match = matchId ? matches.get(matchId) : null;
+      const id = typeof data?.id === 'string' ? data.id : '';
+      const piece = match?.builds.get(id);
+      if (!match || !piece) return;
+      piece.editMask = clampNum(data?.editMask, 1, 511, 511);
+      io.to(`match:${matchId}`).emit('map:buildEdited', { id, editMask: piece.editMask });
+    });
+
+    socket.on('map:repairBuild', (data: { id?: string }) => {
+      const matchId = socketToMatch.get(socket.id);
+      const match = matchId ? matches.get(matchId) : null;
+      const id = typeof data?.id === 'string' ? data.id : '';
+      const piece = match?.builds.get(id);
+      if (!match || !piece) return;
+      piece.hp = piece.maxHp;
+      io.to(`match:${matchId}`).emit('map:buildRepaired', { id, hp: piece.hp });
     });
 
     socket.on('map:damageBuild', (data: { id?: string; dmg?: number }) => {
@@ -879,6 +905,26 @@ async function startServer() {
         match.builds.delete(id);
         io.to(`match:${matchId}`).emit('map:buildDestroyed', { id });
       }
+    });
+
+    socket.on('match:ping', (data: { x?: number; y?: number; z?: number; kind?: string; label?: string }) => {
+      const matchId = socketToMatch.get(socket.id);
+      const match = matchId ? matches.get(matchId) : null;
+      const mp = match?.players.get(socket.id);
+      if (!match || !mp) return;
+      const kind = data?.kind === 'enemy' ? 'enemy' : 'loc';
+      const label = typeof data?.label === 'string' ? data.label.slice(0, 32) : kind === 'enemy' ? 'Enemigo' : 'Ubicación';
+      io.to(`match:${matchId}`).emit('match:pinged', {
+        id: `ping_${socket.id}`,
+        senderId: socket.id,
+        senderName: mp.name,
+        teamId: mp.teamId,
+        x: clampNum(data?.x, -700, 700, mp.x),
+        y: clampNum(data?.y, -20, 400, mp.y),
+        z: clampNum(data?.z, -700, 700, mp.z),
+        kind,
+        label,
+      });
     });
 
     // Host-relayed bot state sync for mixed human+bot matches
