@@ -1,0 +1,8 @@
+{
+  "name": "Mini Royale",
+  "description": "Juego Battle Royale 3D con gráficos realistas, texturas PBR e iluminación atmosférica.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

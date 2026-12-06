@@ -1,0 +1,980 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import express from 'express';
+import { getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { Server as SocketIOServer, type Socket } from 'socket.io';
+
+dotenv.config();
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT || 3000);
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+// Initialize Firebase Admin ONLY for verifyIdToken (no IAM required)
+let firebaseAdminAuth: ReturnType<typeof getAuth> | null = null;
+try {
+  const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+  if (fs.existsSync(cfgPath)) {
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    if (cfg?.projectId && !String(cfg.projectId).startsWith('remixed-')) {
+      const app = getApps().length ? getApp() : initializeApp({ projectId: cfg.projectId });
+      firebaseAdminAuth = getAuth(app);
+    }
+  }
+} catch (err) {
+  console.warn('Firebase Admin token verifier disabled:', err instanceof Error ? err.message : err);
+}
+
+interface PartyMember {
+  socketId: string;
+  uid: string;
+  mrId: string;
+  name: string;
+  skin: number;
+  pickaxe: number;
+  glider: number;
+  ready: boolean;
+  emote: number;
+  emoteT: number;
+  isHost: boolean;
+}
+
+interface PartyRoom {
+  code: string;
+  hostSocketId: string;
+  isPrivate: boolean;
+  members: Map<string, PartyMember>;
+}
+
+interface MatchPlayer {
+  id: string;
+  uid: string;
+  mrId: string;
+  name: string;
+  skin: number;
+  pickaxe: number;
+  glider: number;
+  teamId: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  yaw: number;
+  pitch: number;
+  crouch: number;
+  gl: boolean;
+  bus: boolean;
+  wet: boolean;
+  mob: boolean;
+  down: boolean;
+  hp: number;
+  maxHp: number;
+  sh: number;
+  dead: boolean;
+  wi: number;
+  r: number;
+  fl: number;
+  rl: number;
+  emoId: number;
+  kills: number;
+}
+
+interface LootEntry {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  t: number;
+  a: number;
+  r: number;
+}
+
+interface BuildPiece {
+  id: string;
+  ownerId: string;
+  type: number;
+  x: number;
+  y: number;
+  z: number;
+  ry: number;
+  hp: number;
+  maxHp: number;
+}
+
+interface MatchRoom {
+  id: string;
+  mode: string;
+  isPrivate: boolean;
+  privateCode?: string;
+  hostId: string;
+  startedAt: number;
+  botCount: number;
+  seed: number;
+  players: Map<string, MatchPlayer>;
+  openedChests: Set<number>;
+  groundLoot: Map<string, LootEntry>;
+  pickedInitialLoot: Set<string>;
+  destroyedTrees: Set<number>;
+  builds: Map<string, BuildPiece>;
+  ended: boolean;
+}
+
+interface QueueEntry {
+  socketId: string;
+  partyCode: string;
+  mode: string;
+  targetTotal: number;
+  members: PartyMember[];
+  joinedAt: number;
+}
+
+const parties = new Map<string, PartyRoom>();
+const socketToParty = new Map<string, string>();
+const matches = new Map<string, MatchRoom>();
+const socketToMatch = new Map<string, string>();
+const onlineUsers = new Map<string, Set<string>>(); // uid -> socketIds
+const matchmakingQueues = new Map<string, QueueEntry[]>(); // mode -> entries
+const queueTimers = new Map<string, NodeJS.Timeout>();
+
+function cleanName(raw: unknown): string {
+  const s = typeof raw === 'string' ? raw.trim().replace(/[<>]/g, '') : '';
+  return (s || 'Jugador').slice(0, 18);
+}
+
+function cleanMrId(raw: unknown): string {
+  const s = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  return /^MR-[0-9]{6}$/.test(s) ? s : 'MR-000000';
+}
+
+function genCode(prefix = 'MR-'): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = prefix;
+  for (let i = 0; i < 5; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
+
+function clampNum(v: unknown, min: number, max: number, fallback = 0): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function getPartyPayload(party: PartyRoom) {
+  return {
+    code: party.code,
+    hostSocketId: party.hostSocketId,
+    isPrivate: party.isPrivate,
+    members: Array.from(party.members.values()),
+  };
+}
+
+function ensureSoloParty(socket: Socket, memberInfo?: Partial<PartyMember>): PartyRoom {
+  const existingCode = socketToParty.get(socket.id);
+  if (existingCode && parties.has(existingCode)) {
+    return parties.get(existingCode)!;
+  }
+  let code = genCode('MR-');
+  while (parties.has(code)) code = genCode('MR-');
+  const member: PartyMember = {
+    socketId: socket.id,
+    uid: String(socket.data.uid || socket.id),
+    mrId: cleanMrId(memberInfo?.mrId ?? socket.data.mrId),
+    name: cleanName(memberInfo?.name ?? socket.data.name),
+    skin: clampNum(memberInfo?.skin, 0, 100, 0),
+    pickaxe: clampNum(memberInfo?.pickaxe, 0, 100, 0),
+    glider: clampNum(memberInfo?.glider, 0, 100, 0),
+    ready: true,
+    emote: -1,
+    emoteT: 0,
+    isHost: true,
+  };
+  const room: PartyRoom = {
+    code,
+    hostSocketId: socket.id,
+    isPrivate: false,
+    members: new Map([[socket.id, member]]),
+  };
+  parties.set(code, room);
+  socketToParty.set(socket.id, code);
+  socket.join(`party:${code}`);
+  return room;
+}
+
+function leaveParty(socket: Socket, io: SocketIOServer) {
+  const code = socketToParty.get(socket.id);
+  if (!code) return;
+  socketToParty.delete(socket.id);
+  socket.leave(`party:${code}`);
+  const party = parties.get(code);
+  if (!party) return;
+  party.members.delete(socket.id);
+  if (party.members.size === 0) {
+    parties.delete(code);
+    return;
+  }
+  if (party.hostSocketId === socket.id) {
+    const nextHost = party.members.values().next().value;
+    if (nextHost) {
+      party.hostSocketId = nextHost.socketId;
+      nextHost.isHost = true;
+    }
+  }
+  io.to(`party:${code}`).emit('party:state', getPartyPayload(party));
+}
+
+function removeFromQueues(socketId: string) {
+  for (const [mode, list] of matchmakingQueues.entries()) {
+    const idx = list.findIndex((q) => q.socketId === socketId || q.members.some((m) => m.socketId === socketId));
+    if (idx !== -1) {
+      list.splice(idx, 1);
+      if (list.length === 0) {
+        const timer = queueTimers.get(mode);
+        if (timer) {
+          clearTimeout(timer);
+          queueTimers.delete(mode);
+        }
+      }
+    }
+  }
+}
+
+function launchMatchFromEntries(io: SocketIOServer, mode: string, entries: QueueEntry[], isPrivate = false, privateCode?: string) {
+  if (!entries.length) return;
+  const matchId = 'match_' + crypto.randomUUID().slice(0, 10);
+  const seed = Math.floor(Math.random() * 999999) + 1;
+  const targetTotal = clampNum(entries[0]?.targetTotal, 4, 61, 31);
+  const players = new Map<string, MatchPlayer>();
+  let teamCounter = 1;
+  let hostId = '';
+
+  for (const entry of entries) {
+    const teamId = mode === 'duo' ? teamCounter++ : 0;
+    for (const m of entry.members) {
+      const sock = io.sockets.sockets.get(m.socketId);
+      if (!sock) continue;
+      removeFromQueues(m.socketId);
+      leaveMatch(sock, io);
+      if (!hostId) hostId = sock.id;
+      const pTeam = mode === 'duo' ? teamId : teamCounter++;
+      const mp: MatchPlayer = {
+        id: sock.id,
+        uid: m.uid,
+        mrId: m.mrId,
+        name: m.name,
+        skin: m.skin,
+        pickaxe: m.pickaxe,
+        glider: m.glider,
+        teamId: pTeam,
+        x: 0,
+        y: 85,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        yaw: 0,
+        pitch: 0,
+        crouch: 0,
+        gl: false,
+        bus: true,
+        wet: false,
+        mob: false,
+        down: false,
+        hp: 100,
+        maxHp: 100,
+        sh: 0,
+        dead: false,
+        wi: -1,
+        r: 0,
+        fl: 0,
+        rl: 0,
+        emoId: -1,
+        kills: 0,
+      };
+      players.set(sock.id, mp);
+      socketToMatch.set(sock.id, matchId);
+      sock.join(`match:${matchId}`);
+    }
+  }
+
+  if (players.size === 0) return;
+
+  const botCount = Math.max(0, targetTotal - players.size);
+  const match: MatchRoom = {
+    id: matchId,
+    mode,
+    isPrivate,
+    privateCode,
+    hostId,
+    startedAt: Date.now(),
+    botCount,
+    seed,
+    players,
+    openedChests: new Set(),
+    groundLoot: new Map(),
+    pickedInitialLoot: new Set(),
+    destroyedTrees: new Set(),
+    builds: new Map(),
+    ended: false,
+  };
+  matches.set(matchId, match);
+
+  io.to(`match:${matchId}`).emit('match:start', {
+    matchId,
+    mode,
+    hostId,
+    seed,
+    botCount,
+    isPrivate,
+    privateCode,
+    startedAt: match.startedAt,
+    players: Array.from(players.values()),
+  });
+}
+
+function flushQueue(io: SocketIOServer, mode: string) {
+  const timer = queueTimers.get(mode);
+  if (timer) {
+    clearTimeout(timer);
+    queueTimers.delete(mode);
+  }
+  const list = matchmakingQueues.get(mode);
+  if (!list || list.length === 0) return;
+  const batch = list.splice(0, 31);
+  launchMatchFromEntries(io, mode, batch, false);
+}
+
+function leaveMatch(socket: Socket, io: SocketIOServer) {
+  const matchId = socketToMatch.get(socket.id);
+  if (!matchId) return;
+  socketToMatch.delete(socket.id);
+  socket.leave(`match:${matchId}`);
+  const match = matches.get(matchId);
+  if (!match) return;
+  const mp = match.players.get(socket.id);
+  if (mp && !mp.dead) {
+    mp.dead = true;
+    mp.hp = 0;
+  }
+  match.players.delete(socket.id);
+  if (match.players.size === 0) {
+    matches.delete(matchId);
+    return;
+  }
+  if (match.hostId === socket.id) {
+    const nextHost = match.players.keys().next().value;
+    if (nextHost) {
+      match.hostId = nextHost;
+      io.to(`match:${matchId}`).emit('match:hostChanged', { hostId: nextHost });
+    }
+  }
+  io.to(`match:${matchId}`).emit('match:playerLeft', { id: socket.id });
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json());
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      onlinePlayers: onlineUsers.size,
+      activeParties: parties.size,
+      activeMatches: matches.size,
+    });
+  });
+
+  const httpServer = http.createServer(app);
+  const io = new SocketIOServer(httpServer, {
+    cors: { origin: true, credentials: true },
+    pingInterval: 10000,
+    pingTimeout: 20000,
+  });
+
+  // Authenticate socket connection (verifying Firebase token if present)
+  io.use(async (socket, next) => {
+    const token = typeof socket.handshake.auth?.token === 'string' ? socket.handshake.auth.token : '';
+    const clientName = cleanName(socket.handshake.auth?.name);
+    const clientMrId = cleanMrId(socket.handshake.auth?.mrId);
+    if (token && firebaseAdminAuth) {
+      try {
+        const decoded = await firebaseAdminAuth.verifyIdToken(token);
+        socket.data.uid = decoded.uid;
+        socket.data.verified = true;
+        socket.data.name = clientName;
+        socket.data.mrId = clientMrId;
+        return next();
+      } catch {
+        // Fallback to guest session if token expired or invalid
+      }
+    }
+    socket.data.uid = `guest_${crypto.randomUUID().slice(0, 8)}`;
+    socket.data.verified = false;
+    socket.data.name = clientName;
+    socket.data.mrId = clientMrId;
+    return next();
+  });
+
+  io.on('connection', (socket) => {
+    const uid = String(socket.data.uid);
+    if (!onlineUsers.has(uid)) onlineUsers.set(uid, new Set());
+    onlineUsers.get(uid)!.add(socket.id);
+
+    const party = ensureSoloParty(socket);
+    socket.emit('net:hello', {
+      socketId: socket.id,
+      uid,
+      verified: Boolean(socket.data.verified),
+      party: getPartyPayload(party),
+    });
+
+    // Update authenticated identity if user logs in after socket connect
+    socket.on('auth:refresh', async (payload: { token?: string; name?: string; mrId?: string; skin?: number }) => {
+      if (payload?.token && firebaseAdminAuth) {
+        try {
+          const decoded = await firebaseAdminAuth.verifyIdToken(payload.token);
+          const oldUid = String(socket.data.uid);
+          onlineUsers.get(oldUid)?.delete(socket.id);
+          socket.data.uid = decoded.uid;
+          socket.data.verified = true;
+          if (!onlineUsers.has(decoded.uid)) onlineUsers.set(decoded.uid, new Set());
+          onlineUsers.get(decoded.uid)!.add(socket.id);
+        } catch {
+          // ignore invalid refresh
+        }
+      }
+      if (payload?.name) socket.data.name = cleanName(payload.name);
+      if (payload?.mrId) socket.data.mrId = cleanMrId(payload.mrId);
+      const code = socketToParty.get(socket.id);
+      const p = code ? parties.get(code) : null;
+      const m = p?.members.get(socket.id);
+      if (p && m) {
+        m.uid = String(socket.data.uid);
+        if (payload?.name) m.name = cleanName(payload.name);
+        if (payload?.mrId) m.mrId = cleanMrId(payload.mrId);
+        if (payload?.skin !== undefined) m.skin = clampNum(payload.skin, 0, 100, m.skin);
+        io.to(`party:${p.code}`).emit('party:state', getPartyPayload(p));
+      }
+    });
+
+    // Party & private room management
+    socket.on('party:createPrivate', (info: Partial<PartyMember> = {}, ack?: (res: unknown) => void) => {
+      leaveParty(socket, io);
+      let code = genCode('MR-');
+      while (parties.has(code)) code = genCode('MR-');
+      const member: PartyMember = {
+        socketId: socket.id,
+        uid: String(socket.data.uid),
+        mrId: cleanMrId(info.mrId ?? socket.data.mrId),
+        name: cleanName(info.name ?? socket.data.name),
+        skin: clampNum(info.skin, 0, 100, 0),
+        pickaxe: clampNum(info.pickaxe, 0, 100, 0),
+        glider: clampNum(info.glider, 0, 100, 0),
+        ready: true,
+        emote: -1,
+        emoteT: 0,
+        isHost: true,
+      };
+      const room: PartyRoom = {
+        code,
+        hostSocketId: socket.id,
+        isPrivate: true,
+        members: new Map([[socket.id, member]]),
+      };
+      parties.set(code, room);
+      socketToParty.set(socket.id, code);
+      socket.join(`party:${code}`);
+      const payload = getPartyPayload(room);
+      io.to(`party:${code}`).emit('party:state', payload);
+      if (typeof ack === 'function') ack({ ok: true, party: payload });
+    });
+
+    socket.on('party:join', (data: { code?: string; member?: Partial<PartyMember> }, ack?: (res: unknown) => void) => {
+      const targetCode = typeof data?.code === 'string' ? data.code.trim().toUpperCase() : '';
+      if (!/^MR-[A-Z0-9]{4,10}$/.test(targetCode)) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'Código de sala inválido' });
+        return;
+      }
+      const currentCode = socketToParty.get(socket.id);
+      if (currentCode === targetCode && parties.has(targetCode)) {
+        if (typeof ack === 'function') ack({ ok: true, party: getPartyPayload(parties.get(targetCode)!) });
+        return;
+      }
+      let targetParty = parties.get(targetCode);
+      if (targetParty && targetParty.members.size >= 3) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'La sala está llena (máx. 3 jugadores)' });
+        return;
+      }
+      leaveParty(socket, io);
+      if (!targetParty) {
+        targetParty = {
+          code: targetCode,
+          hostSocketId: socket.id,
+          isPrivate: true,
+          members: new Map(),
+        };
+        parties.set(targetCode, targetParty);
+      }
+      const member: PartyMember = {
+        socketId: socket.id,
+        uid: String(socket.data.uid),
+        mrId: cleanMrId(data?.member?.mrId ?? socket.data.mrId),
+        name: cleanName(data?.member?.name ?? socket.data.name),
+        skin: clampNum(data?.member?.skin, 0, 100, 0),
+        pickaxe: clampNum(data?.member?.pickaxe, 0, 100, 0),
+        glider: clampNum(data?.member?.glider, 0, 100, 0),
+        ready: true,
+        emote: -1,
+        emoteT: 0,
+        isHost: targetParty.hostSocketId === socket.id,
+      };
+      targetParty.members.set(socket.id, member);
+      socketToParty.set(socket.id, targetCode);
+      socket.join(`party:${targetCode}`);
+      const payload = getPartyPayload(targetParty);
+      io.to(`party:${targetCode}`).emit('party:state', payload);
+      if (typeof ack === 'function') ack({ ok: true, party: payload });
+    });
+
+    socket.on('party:leave', () => {
+      leaveParty(socket, io);
+      const solo = ensureSoloParty(socket);
+      socket.emit('party:state', getPartyPayload(solo));
+    });
+
+    socket.on('party:update', (patch: Partial<PartyMember>) => {
+      const code = socketToParty.get(socket.id);
+      const p = code ? parties.get(code) : null;
+      const m = p?.members.get(socket.id);
+      if (!p || !m) return;
+      if (patch.name !== undefined) m.name = cleanName(patch.name);
+      if (patch.mrId !== undefined) m.mrId = cleanMrId(patch.mrId);
+      if (patch.skin !== undefined) m.skin = clampNum(patch.skin, 0, 100, m.skin);
+      if (patch.pickaxe !== undefined) m.pickaxe = clampNum(patch.pickaxe, 0, 100, m.pickaxe);
+      if (patch.glider !== undefined) m.glider = clampNum(patch.glider, 0, 100, m.glider);
+      if (patch.ready !== undefined) m.ready = Boolean(patch.ready);
+      if (patch.emote !== undefined) {
+        m.emote = clampNum(patch.emote, -1, 20, -1);
+        m.emoteT = m.emote >= 0 ? Date.now() : 0;
+      }
+      io.to(`party:${p.code}`).emit('party:state', getPartyPayload(p));
+    });
+
+    socket.on('party:inviteOnline', (data: { toUid?: string; fromName?: string; fromMrId?: string; roomCode?: string }) => {
+      const toUid = typeof data?.toUid === 'string' ? data.toUid : '';
+      const targetSockets = onlineUsers.get(toUid);
+      if (!targetSockets || targetSockets.size === 0) return;
+      const code = socketToParty.get(socket.id) || data.roomCode || 'MR-00000';
+      for (const sid of targetSockets) {
+        io.to(sid).emit('party:invited', {
+          fromUid: String(socket.data.uid),
+          fromName: cleanName(data?.fromName ?? socket.data.name),
+          fromMrId: cleanMrId(data?.fromMrId ?? socket.data.mrId),
+          roomCode: code,
+        });
+      }
+    });
+
+    // Matchmaking & Launching
+    socket.on('match:queue', (data: { mode?: string; targetTotal?: number; privateMatch?: boolean }) => {
+      const mode = data?.mode === 'duo' ? 'duo' : data?.mode === 'prac' ? 'prac' : 'solo';
+      const targetTotal = clampNum(data?.targetTotal, 4, 61, 31);
+      const partyCode = socketToParty.get(socket.id);
+      const p = partyCode ? parties.get(partyCode) : ensureSoloParty(socket);
+      if (!p) return;
+
+      const members = Array.from(p.members.values());
+      const entry: QueueEntry = {
+        socketId: socket.id,
+        partyCode: p.code,
+        mode,
+        targetTotal,
+        members,
+        joinedAt: Date.now(),
+      };
+
+      // Private party match OR Practice mode launches immediately with party members
+      if (mode === 'prac' || data?.privateMatch || p.isPrivate) {
+        launchMatchFromEntries(io, mode, [entry], p.isPrivate, p.code);
+        return;
+      }
+
+      removeFromQueues(socket.id);
+      if (!matchmakingQueues.has(mode)) matchmakingQueues.set(mode, []);
+      const qList = matchmakingQueues.get(mode)!;
+      qList.push(entry);
+
+      const waitingHumans = qList.reduce((acc, item) => acc + item.members.length, 0);
+      for (const item of qList) {
+        for (const m of item.members) {
+          io.to(m.socketId).emit('match:queued', { mode, waitingHumans });
+        }
+      }
+
+      if (waitingHumans >= targetTotal) {
+        flushQueue(io, mode);
+        return;
+      }
+
+      if (!queueTimers.has(mode)) {
+        const timer = setTimeout(() => flushQueue(io, mode), 2200);
+        queueTimers.set(mode, timer);
+      }
+    });
+
+    socket.on('match:cancelQueue', () => {
+      removeFromQueues(socket.id);
+      socket.emit('match:queueCancelled');
+    });
+
+    socket.on('match:leave', () => {
+      leaveMatch(socket, io);
+    });
+
+    // In-match player state delta
+    socket.on('player:state', (st: Record<string, unknown>) => {
+      const matchId = socketToMatch.get(socket.id);
+      const match = matchId ? matches.get(matchId) : null;
+      const mp = match?.players.get(socket.id);
+      if (!match || !mp || mp.dead) return;
+
+      mp.x = clampNum(st.x, -700, 700, mp.x);
+      mp.y = clampNum(st.y, -20, 400, mp.y);
+      mp.z = clampNum(st.z, -700, 700, mp.z);
+      mp.vx = clampNum(st.vx, -120, 120, mp.vx);
+      mp.vy = clampNum(st.vy, -120, 120, mp.vy);
+      mp.vz = clampNum(st.vz, -120, 120, mp.vz);
+      mp.yaw = clampNum(st.yaw, -100, 100, mp.yaw);
+      mp.pitch = clampNum(st.pitch, -2, 2, mp.pitch);
+      mp.crouch = clampNum(st.crouch, 0, 1, 0);
+      mp.gl = Boolean(st.gl);
+      mp.bus = Boolean(st.bus);
+      mp.wet = Boolean(st.wet);
+      mp.mob = Boolean(st.mob);
+      mp.down = Boolean(st.down);
+      mp.wi = clampNum(st.wi, -1, 20, mp.wi);
+      mp.r = clampNum(st.r, 0, 5, mp.r);
+      mp.fl = clampNum(st.fl, 0, 1, 0);
+      mp.rl = clampNum(st.rl, 0, 5, 0);
+      mp.emoId = clampNum(st.emoId, -1, 20, -1);
+      // Sync player maxHp (e.g. mythic weapon bonus) and self-heal / storm damage safely
+      if (st.maxHp !== undefined) mp.maxHp = clampNum(st.maxHp, 100, 150, mp.maxHp);
+      if (st.selfHealHp !== undefined) {
+        const nextHp = clampNum(st.selfHealHp, 0, mp.maxHp, mp.hp);
+        if (nextHp <= mp.hp + 35) mp.hp = nextHp;
+      }
+      if (st.selfSh !== undefined) {
+        const nextSh = clampNum(st.selfSh, 0, 100, mp.sh);
+        if (nextSh <= mp.sh + 35) mp.sh = nextSh;
+      }
+      if (st.selfDmg !== undefined) {
+        const d = clampNum(st.selfDmg, 0, 100, 0);
+        if (d > 0) {
+          mp.hp = Math.max(0, mp.hp - d);
+          if (mp.hp <= 0) {
+            mp.dead = true;
+            io.to(`match:${matchId}`).emit('match:elim', {
+              victimId: mp.id,
+              victimName: mp.name,
+              attackerId: null,
+              attackerName: 'La tormenta / caída',
+              weaponName: 'Peligro del mapa',
+              aliveHumans: Array.from(match.players.values()).filter((p) => !p.dead).length,
+            });
+          }
+        }
+      }
+    });
+
+    // Low-latency shot tracer relay
+    socket.on('player:shot', (data: { ox: number; oy: number; oz: number; tx: number; ty: number; tz: number; wi?: number }) => {
+      const matchId = socketToMatch.get(socket.id);
+      if (!matchId) return;
+      socket.to(`match:${matchId}`).emit('match:shot', {
+        id: socket.id,
+        ox: clampNum(data.ox, -700, 700, 0),
+        oy: clampNum(data.oy, -20, 400, 0),
+        oz: clampNum(data.oz, -700, 700, 0),
+        tx: clampNum(data.tx, -700, 700, 0),
+        ty: clampNum(data.ty, -20, 400, 0),
+        tz: clampNum(data.tz, -700, 700, 0),
+        wi: clampNum(data.wi, 0, 10, 0),
+      });
+    });
+
+    // Server-authoritative PvP damage & eliminations
+    socket.on(
+      'player:hit',
+      (data: {
+        targetId?: string;
+        dmg?: number;
+        hs?: boolean;
+        weaponName?: string;
+        px?: number;
+        py?: number;
+        pz?: number;
+      }) => {
+        const matchId = socketToMatch.get(socket.id);
+        const match = matchId ? matches.get(matchId) : null;
+        if (!match) return;
+        const attacker = match.players.get(socket.id);
+        const victim = typeof data.targetId === 'string' ? match.players.get(data.targetId) : null;
+        if (!attacker || !victim || attacker.dead || victim.dead) return;
+        if (attacker.teamId === victim.teamId && attacker.teamId > 0) return; // no friendly fire
+
+        const dmg = clampNum(data.dmg, 1, 220, 0);
+        if (dmg <= 0) return;
+
+        const hadShield = victim.sh > 0;
+        let rem = dmg;
+        if (victim.sh > 0) {
+          const absorbed = Math.min(victim.sh, rem);
+          victim.sh -= absorbed;
+          rem -= absorbed;
+        }
+        victim.hp = Math.max(0, victim.hp - rem);
+        const killed = victim.hp <= 0;
+        if (killed) {
+          victim.dead = true;
+          attacker.kills += 1;
+        }
+
+        io.to(`match:${matchId}`).emit('match:damaged', {
+          attackerId: attacker.id,
+          attackerName: attacker.name,
+          victimId: victim.id,
+          victimName: victim.name,
+          dmg,
+          hs: Boolean(data.hs),
+          hadShield,
+          shieldBroken: hadShield && victim.sh <= 0,
+          hp: victim.hp,
+          sh: victim.sh,
+          killed,
+          weaponName: typeof data.weaponName === 'string' ? data.weaponName.slice(0, 32) : 'Arma',
+          px: clampNum(data.px, -700, 700, victim.x),
+          py: clampNum(data.py, -20, 400, victim.y + 1.3),
+          pz: clampNum(data.pz, -700, 700, victim.z),
+        });
+
+        if (killed) {
+          io.to(`match:${matchId}`).emit('match:elim', {
+            victimId: victim.id,
+            victimName: victim.name,
+            attackerId: attacker.id,
+            attackerName: attacker.name,
+            weaponName: typeof data.weaponName === 'string' ? data.weaponName.slice(0, 32) : 'Arma',
+            aliveHumans: Array.from(match.players.values()).filter((p) => !p.dead).length,
+          });
+        }
+      },
+    );
+
+    // Shared map mutations (chests, loot, trees, builds)
+    socket.on('map:openChest', (data: { chestIdx?: number }, ack?: (res: unknown) => void) => {
+      const matchId = socketToMatch.get(socket.id);
+      const match = matchId ? matches.get(matchId) : null;
+      const idx = clampNum(data?.chestIdx, 0, 5000, -1);
+      if (!match || idx < 0) return;
+      if (match.openedChests.has(idx)) {
+        if (typeof ack === 'function') ack({ ok: false });
+        return;
+      }
+      match.openedChests.add(idx);
+      io.to(`match:${matchId}`).emit('map:chestOpened', { chestIdx: idx, by: socket.id });
+      if (typeof ack === 'function') ack({ ok: true });
+    });
+
+    socket.on('map:dropLoot', (data: Partial<LootEntry>) => {
+      const matchId = socketToMatch.get(socket.id);
+      const match = matchId ? matches.get(matchId) : null;
+      if (!match) return;
+      const id = typeof data.id === 'string' && data.id.length <= 64 ? data.id : `l_${crypto.randomUUID().slice(0, 8)}`;
+      if (match.groundLoot.has(id)) return;
+      const entry: LootEntry = {
+        id,
+        x: clampNum(data.x, -700, 700, 0),
+        y: clampNum(data.y, -20, 400, 0),
+        z: clampNum(data.z, -700, 700, 0),
+        t: clampNum(data.t, 0, 30, 0),
+        a: clampNum(data.a, 1, 200, 1),
+        r: clampNum(data.r, 0, 5, 0),
+      };
+      match.groundLoot.set(id, entry);
+      io.to(`match:${matchId}`).emit('map:lootAdded', entry);
+    });
+
+    socket.on('map:pickupLoot', (data: { lootId?: string }, ack?: (res: unknown) => void) => {
+      const matchId = socketToMatch.get(socket.id);
+      const match = matchId ? matches.get(matchId) : null;
+      const lootId = typeof data?.lootId === 'string' ? data.lootId : '';
+      if (!match || !lootId) {
+        if (typeof ack === 'function') ack({ ok: false });
+        return;
+      }
+      if (lootId.startsWith('init_')) {
+        if (match.pickedInitialLoot.has(lootId)) {
+          if (typeof ack === 'function') ack({ ok: false });
+          return;
+        }
+        match.pickedInitialLoot.add(lootId);
+        io.to(`match:${matchId}`).emit('map:lootPicked', { lootId, by: socket.id });
+        if (typeof ack === 'function') ack({ ok: true });
+        return;
+      }
+      const item = match.groundLoot.get(lootId);
+      if (!item) {
+        if (typeof ack === 'function') ack({ ok: false });
+        return;
+      }
+      match.groundLoot.delete(lootId);
+      io.to(`match:${matchId}`).emit('map:lootPicked', { lootId, by: socket.id });
+      if (typeof ack === 'function') ack({ ok: true, item });
+    });
+
+    socket.on('map:destroyTree', (data: { treeIdx?: number }) => {
+      const matchId = socketToMatch.get(socket.id);
+      const match = matchId ? matches.get(matchId) : null;
+      const idx = clampNum(data?.treeIdx, 0, 5000, -1);
+      if (!match || idx < 0 || match.destroyedTrees.has(idx)) return;
+      match.destroyedTrees.add(idx);
+      io.to(`match:${matchId}`).emit('map:treeDestroyed', { treeIdx: idx });
+    });
+
+    socket.on('map:build', (data: { id?: string; type?: number; x?: number; y?: number; z?: number; ry?: number }) => {
+      const matchId = socketToMatch.get(socket.id);
+      const match = matchId ? matches.get(matchId) : null;
+      if (!match) return;
+      const id = typeof data?.id === 'string' && data.id.length <= 64 ? data.id : `b_${crypto.randomUUID().slice(0, 8)}`;
+      if (match.builds.has(id)) return;
+      const piece: BuildPiece = {
+        id,
+        ownerId: socket.id,
+        type: clampNum(data?.type, 0, 2, 0),
+        x: clampNum(data?.x, -700, 700, 0),
+        y: clampNum(data?.y, -20, 400, 0),
+        z: clampNum(data?.z, -700, 700, 0),
+        ry: clampNum(data?.ry, -10, 10, 0),
+        hp: 150,
+        maxHp: 150,
+      };
+      match.builds.set(id, piece);
+      io.to(`match:${matchId}`).emit('map:built', piece);
+    });
+
+    socket.on('map:damageBuild', (data: { id?: string; dmg?: number }) => {
+      const matchId = socketToMatch.get(socket.id);
+      const match = matchId ? matches.get(matchId) : null;
+      const id = typeof data?.id === 'string' ? data.id : '';
+      const piece = match?.builds.get(id);
+      if (!match || !piece) return;
+      piece.hp -= clampNum(data?.dmg, 1, 200, 25);
+      if (piece.hp <= 0) {
+        match.builds.delete(id);
+        io.to(`match:${matchId}`).emit('map:buildDestroyed', { id });
+      }
+    });
+
+    // Host-relayed bot state sync for mixed human+bot matches
+    socket.on('match:bots', (botsPayload: unknown) => {
+      const matchId = socketToMatch.get(socket.id);
+      const match = matchId ? matches.get(matchId) : null;
+      if (!match || match.hostId !== socket.id || !Array.isArray(botsPayload)) return;
+      socket.to(`match:${matchId}`).emit('match:botsSync', botsPayload.slice(0, 64));
+    });
+
+    socket.on('match:botHit', (data: { botIdx: number; dmg: number; hs?: boolean; weaponName?: string; px?: number; py?: number; pz?: number }) => {
+      const matchId = socketToMatch.get(socket.id);
+      const match = matchId ? matches.get(matchId) : null;
+      if (!match) return;
+      io.to(`match:${matchId}`).emit('match:botDamaged', {
+        attackerId: socket.id,
+        botIdx: clampNum(data.botIdx, 0, 100, -1),
+        dmg: clampNum(data.dmg, 1, 300, 0),
+        hs: Boolean(data.hs),
+        weaponName: typeof data.weaponName === 'string' ? data.weaponName.slice(0, 32) : 'Arma',
+        px: clampNum(data.px, -700, 700, 0),
+        py: clampNum(data.py, -20, 400, 0),
+        pz: clampNum(data.pz, -700, 700, 0),
+      });
+    });
+
+    // Sync state on reconnect or initial join
+    socket.on('match:syncRequest', () => {
+      const matchId = socketToMatch.get(socket.id);
+      const match = matchId ? matches.get(matchId) : null;
+      if (!match) return;
+      const elapsed = (Date.now() - match.startedAt) / 1000;
+      const stormRadius = elapsed < 60 ? 420 : Math.max(15, 420 - (elapsed - 60) * (405 / 320));
+      socket.emit('match:fullSync', {
+        matchId: match.id,
+        hostId: match.hostId,
+        startedAt: match.startedAt,
+        elapsed,
+        stormRadius,
+        openedChests: Array.from(match.openedChests),
+        groundLoot: Array.from(match.groundLoot.values()),
+        pickedInitialLoot: Array.from(match.pickedInitialLoot),
+        destroyedTrees: Array.from(match.destroyedTrees),
+        builds: Array.from(match.builds.values()),
+        players: Array.from(match.players.values()),
+      });
+    });
+
+    socket.on('disconnect', () => {
+      const uSet = onlineUsers.get(uid);
+      if (uSet) {
+        uSet.delete(socket.id);
+        if (uSet.size === 0) onlineUsers.delete(uid);
+      }
+      removeFromQueues(socket.id);
+      leaveParty(socket, io);
+      leaveMatch(socket, io);
+    });
+  });
+
+  // 20 Hz world state & authoritative storm broadcast
+  setInterval(() => {
+    const now = Date.now();
+    for (const [matchId, match] of matches.entries()) {
+      if (match.players.size === 0) continue;
+      const elapsed = (now - match.startedAt) / 1000;
+      const stormRadius = elapsed < 60 ? 420 : Math.max(15, 420 - (elapsed - 60) * (405 / 320));
+      io.to(`match:${matchId}`).emit('match:state', {
+        t: elapsed,
+        stormRadius,
+        players: Array.from(match.players.values()),
+      });
+    }
+  }, 50);
+
+  if (!IS_PROD) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`Mini Royale server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start Mini Royale server:', err);
+  process.exit(1);
+});

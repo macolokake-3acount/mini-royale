@@ -1,0 +1,288 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Cloud profile and progression data for a Mini Royale player.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mrId": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 9,
+          "pattern": "^MR-[0-9]{6}$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 18
+        },
+        "level": {
+          "type": "number"
+        },
+        "xp": {
+          "type": "number"
+        },
+        "coins": {
+          "type": "number"
+        },
+        "skin": {
+          "type": "number"
+        },
+        "pickaxe": {
+          "type": "number"
+        },
+        "glider": {
+          "type": "number"
+        },
+        "emote": {
+          "type": "number"
+        },
+        "ownedSkins": {
+          "type": "array"
+        },
+        "ownedPickaxes": {
+          "type": "array"
+        },
+        "ownedGliders": {
+          "type": "array"
+        },
+        "ownedEmotes": {
+          "type": "array"
+        },
+        "bpOwned": {
+          "type": "boolean"
+        },
+        "bpXp": {
+          "type": "number"
+        },
+        "bpClaimed": {
+          "type": "array"
+        },
+        "missions": {
+          "type": "object"
+        },
+        "achievements": {
+          "type": "array"
+        },
+        "totalKills": {
+          "type": "number"
+        },
+        "totalWins": {
+          "type": "number"
+        },
+        "totalMatches": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "mrId",
+        "displayName",
+        "level",
+        "xp",
+        "coins",
+        "skin",
+        "pickaxe",
+        "glider",
+        "emote",
+        "ownedSkins",
+        "ownedPickaxes",
+        "ownedGliders",
+        "ownedEmotes",
+        "bpOwned",
+        "bpXp",
+        "bpClaimed",
+        "missions",
+        "achievements",
+        "totalKills",
+        "totalWins",
+        "totalMatches",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlayerDirectoryEntry": {
+      "title": "PlayerDirectoryEntry",
+      "description": "Public lookup card indexed by MR-XXXXXX player ID for friend search.",
+      "type": "object",
+      "properties": {
+        "mrId": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 9,
+          "pattern": "^MR-[0-9]{6}$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 18
+        },
+        "level": {
+          "type": "number"
+        },
+        "skin": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["mrId", "uid", "displayName", "level", "skin", "updatedAt"]
+    },
+    "FriendRecord": {
+      "title": "FriendRecord",
+      "description": "Saved friend reference under a user's private friends list.",
+      "type": "object",
+      "properties": {
+        "mrId": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 9,
+          "pattern": "^MR-[0-9]{6}$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 18
+        },
+        "skin": {
+          "type": "number"
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["mrId", "uid", "displayName", "skin", "addedAt"]
+    },
+    "FriendInvite": {
+      "title": "FriendInvite",
+      "description": "Real-time party invitation sent between Mini Royale players.",
+      "type": "object",
+      "properties": {
+        "inviteId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromMrId": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 9,
+          "pattern": "^MR-[0-9]{6}$"
+        },
+        "fromName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 18
+        },
+        "fromSkin": {
+          "type": "number"
+        },
+        "toUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toMrId": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 9,
+          "pattern": "^MR-[0-9]{6}$"
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^MR-[A-Z0-9]{4,10}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "declined", "expired"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "inviteId",
+        "fromUid",
+        "fromMrId",
+        "fromName",
+        "fromSkin",
+        "toUid",
+        "toMrId",
+        "roomCode",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private player profile containing coins, owned items, pass XP, missions, and achievements."
+    },
+    "/users/{userId}/friends/{friendMrId}": {
+      "schema": {
+        "$ref": "#/entities/FriendRecord"
+      },
+      "description": "User's saved friends list."
+    },
+    "/playerDirectory/{mrId}": {
+      "schema": {
+        "$ref": "#/entities/PlayerDirectoryEntry"
+      },
+      "description": "Public card keyed by MR-XXXXXX player ID allowing exact-ID friend lookup."
+    },
+    "/friendInvites/{inviteId}": {
+      "schema": {
+        "$ref": "#/entities/FriendInvite"
+      },
+      "description": "Real-time party invitations between authenticated players."
+    }
+  }
+}

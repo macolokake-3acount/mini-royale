@@ -1,0 +1,252 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMrId(mrId) {
+      return mrId is string && mrId.size() == 9 && mrId.matches('^MR-[0-9]{6}$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 16 && code.matches('^MR-[A-Z0-9]{4,10}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidIntList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is number);
+    }
+
+    function isValidStrList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 64));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'mrId', 'displayName', 'level', 'xp', 'coins',
+          'skin', 'pickaxe', 'glider', 'emote',
+          'ownedSkins', 'ownedPickaxes', 'ownedGliders', 'ownedEmotes',
+          'bpOwned', 'bpXp', 'bpClaimed', 'missions', 'achievements',
+          'totalKills', 'totalWins', 'totalMatches', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'mrId', 'displayName', 'level', 'xp', 'coins',
+          'skin', 'pickaxe', 'glider', 'emote',
+          'ownedSkins', 'ownedPickaxes', 'ownedGliders', 'ownedEmotes',
+          'bpOwned', 'bpXp', 'bpClaimed', 'missions', 'achievements',
+          'totalKills', 'totalWins', 'totalMatches', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && isValidMrId(data.mrId)
+        && data.displayName is string
+        && data.displayName.size() >= 2
+        && data.displayName.size() <= 18
+        && data.level is number && data.level >= 1 && data.level <= 9999
+        && data.xp is number && data.xp >= 0 && data.xp <= 100000000
+        && data.coins is number && data.coins >= 0 && data.coins <= 10000000
+        && data.skin is number && data.skin >= 0 && data.skin <= 100
+        && data.pickaxe is number && data.pickaxe >= 0 && data.pickaxe <= 100
+        && data.glider is number && data.glider >= 0 && data.glider <= 100
+        && data.emote is number && data.emote >= 0 && data.emote <= 100
+        && isValidIntList(data.ownedSkins, 64)
+        && isValidIntList(data.ownedPickaxes, 32)
+        && isValidIntList(data.ownedGliders, 32)
+        && isValidIntList(data.ownedEmotes, 32)
+        && data.bpOwned is bool
+        && data.bpXp is number && data.bpXp >= 0 && data.bpXp <= 10000000
+        && isValidStrList(data.bpClaimed, 64)
+        && data.missions is map
+        && data.missions.keys().size() <= 32
+        && isValidStrList(data.achievements, 32)
+        && data.totalKills is number && data.totalKills >= 0 && data.totalKills <= 1000000
+        && data.totalWins is number && data.totalWins >= 0 && data.totalWins <= 1000000
+        && data.totalMatches is number && data.totalMatches >= 0 && data.totalMatches <= 1000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDirectoryEntry(data, mrId) {
+      return data.keys().hasAll(['mrId', 'uid', 'displayName', 'level', 'skin', 'updatedAt'])
+        && data.keys().hasOnly(['mrId', 'uid', 'displayName', 'level', 'skin', 'updatedAt'])
+        && isValidMrId(data.mrId)
+        && data.mrId == mrId
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 2
+        && data.displayName.size() <= 18
+        && data.level is number && data.level >= 1 && data.level <= 9999
+        && data.skin is number && data.skin >= 0 && data.skin <= 100
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendRecord(data, friendMrId) {
+      return data.keys().hasAll(['mrId', 'uid', 'displayName', 'skin', 'addedAt'])
+        && data.keys().hasOnly(['mrId', 'uid', 'displayName', 'skin', 'addedAt'])
+        && isValidMrId(data.mrId)
+        && data.mrId == friendMrId
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 2
+        && data.displayName.size() <= 18
+        && data.skin is number && data.skin >= 0 && data.skin <= 100
+        && data.addedAt is timestamp;
+    }
+
+    function isValidInvite(data, inviteId) {
+      return data.keys().hasAll([
+          'inviteId', 'fromUid', 'fromMrId', 'fromName', 'fromSkin',
+          'toUid', 'toMrId', 'roomCode', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'inviteId', 'fromUid', 'fromMrId', 'fromName', 'fromSkin',
+          'toUid', 'toMrId', 'roomCode', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.inviteId)
+        && data.inviteId == inviteId
+        && isValidId(data.fromUid)
+        && isValidMrId(data.fromMrId)
+        && data.fromName is string && data.fromName.size() >= 2 && data.fromName.size() <= 18
+        && data.fromSkin is number && data.fromSkin >= 0 && data.fromSkin <= 100
+        && isValidId(data.toUid)
+        && isValidMrId(data.toMrId)
+        && data.fromUid != data.toUid
+        && isValidRoomCode(data.roomCode)
+        && data.status in ['pending', 'accepted', 'declined', 'expired']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Connection probe document
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // Private user profiles (owner-only read/write)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().mrId == existing().mrId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'level', 'xp', 'coins',
+          'skin', 'pickaxe', 'glider', 'emote',
+          'ownedSkins', 'ownedPickaxes', 'ownedGliders', 'ownedEmotes',
+          'bpOwned', 'bpXp', 'bpClaimed', 'missions', 'achievements',
+          'totalKills', 'totalWins', 'totalMatches', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      // Saved friends subcollection (Master Gate: owner only)
+      match /friends/{friendMrId} {
+        allow get: if isValidId(userId) && isValidMrId(friendMrId) && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isValidId(userId) && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow create: if isValidId(userId) && isValidMrId(friendMrId) && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && exists(/databases/$(database)/documents/playerDirectory/$(friendMrId))
+          && isValidFriendRecord(incoming(), friendMrId)
+          && incoming().addedAt == request.time;
+        allow delete: if isValidId(userId) && isValidMrId(friendMrId) && isOwner(userId);
+        allow update: if false;
+      }
+    }
+
+    // Public friend-finder cards indexed by MR-XXXXXX
+    match /playerDirectory/{mrId} {
+      allow get: if isValidMrId(mrId) && isVerified();
+      allow list: if isVerified() && existing().uid == request.auth.uid;
+      allow create: if isValidMrId(mrId)
+        && isVerified()
+        && isValidDirectoryEntry(incoming(), mrId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidMrId(mrId)
+        && isVerified()
+        && isValidDirectoryEntry(incoming(), mrId)
+        && existing().uid == request.auth.uid
+        && incoming().uid == existing().uid
+        && incoming().mrId == existing().mrId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'level', 'skin', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Real-time party invitations
+    match /friendInvites/{inviteId} {
+      allow get: if isValidId(inviteId) && isVerified()
+        && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+      allow list: if isVerified()
+        && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+      allow create: if isValidId(inviteId)
+        && isVerified()
+        && isValidInvite(incoming(), inviteId)
+        && incoming().fromUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/playerDirectory/$(incoming().toMrId))
+        && get(/databases/$(database)/documents/playerDirectory/$(incoming().toMrId)).data.uid == incoming().toUid;
+      allow update: if isValidId(inviteId)
+        && isVerified()
+        && isValidInvite(incoming(), inviteId)
+        && existing().status == 'pending'
+        && incoming().inviteId == existing().inviteId
+        && incoming().fromUid == existing().fromUid
+        && incoming().fromMrId == existing().fromMrId
+        && incoming().toUid == existing().toUid
+        && incoming().toMrId == existing().toMrId
+        && incoming().roomCode == existing().roomCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && (
+          (existing().toUid == request.auth.uid && incoming().status in ['accepted', 'declined']) ||
+          (existing().fromUid == request.auth.uid && incoming().status == 'expired')
+        );
+      allow delete: if false;
+    }
+  }
+}
