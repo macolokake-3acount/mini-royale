@@ -279,9 +279,6 @@ export default function App() {
         <button type="button" data-t="shop">
           TIENDA
         </button>
-        <button type="button" data-t="cus">
-          CREAR
-        </button>
         <button type="button" data-t="mis">
           MISIONES<i id="mbd" />
         </button>
@@ -406,9 +403,12 @@ export default function App() {
           Cerrar
         </button>
       </div>
-      <div id="mode">
-        <div>
-          Modo:{' '}
+      <div id="mode" className="mode-pop" hidden>
+        <div className="mode-pop-hd">
+          <span>ELEGIR MODO</span>
+          <button type="button" id="modeClose" aria-label="Cerrar selector">✕</button>
+        </div>
+        <div className="mode-pop-btns">
           <button type="button" className="mb on" data-m="solo">
             Solitario
           </button>
@@ -419,13 +419,22 @@ export default function App() {
             Práctica
           </button>
         </div>
-        <div>
+        <div className="mode-pop-bots">
           Bots: <input id="nb" type="range" min={4} max={60} defaultValue={30} /> <b id="nbv">30</b>
         </div>
       </div>
-      <button type="button" id="go">
-        JUGAR
-      </button>
+      <div id="lobbyPlayCard">
+        <div className="lpc-box">
+          <div className="lpc-title" id="modeTitle">SOLITARIO</div>
+          <div className="lpc-sub" id="modeSub">30 BOTS · COMPLETAR</div>
+          <button type="button" id="modeChangeBtn">
+            CAMBIAR
+          </button>
+        </div>
+        <button type="button" id="go">
+          ¡JUGAR!
+        </button>
+      </div>
       <div id="ov" style={{ display: 'none' }}>
         <h1 id="t">MINI ROYALE</h1>
         <p id="m" />
@@ -474,23 +483,6 @@ export default function App() {
         <button type="button" data-room-action="settingsTriggerBtn">
           ⚙ Ajustes
         </button>
-        <div className="gfx-box">
-          <span className="gfx-lbl">Entrada</span>
-          <div className="gfx-tabs">
-            <button type="button" data-input-pref="auto">
-              Auto
-            </button>
-            <button type="button" data-input-pref="keyboard">
-              Tecla
-            </button>
-            <button type="button" data-input-pref="touch">
-              Táctil
-            </button>
-            <button type="button" data-input-pref="gamepad">
-              Mando
-            </button>
-          </div>
-        </div>
       </div>
       <button type="button" id="settingsTriggerBtn" style={{ display: 'none' }} aria-hidden="true" />
       <div id="settingsPanel" style={{ display: 'none' }} role="dialog" aria-label="Ajustes">
