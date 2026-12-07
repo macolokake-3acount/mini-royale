@@ -11,6 +11,7 @@ export interface Canvas2DLobbyState {
   skin: { n: string; s: number; p: number; k: number; h?: string };
   emoteId: number;
   emoteT: number;
+  mode?: string;
   partyAvatars: Array<{
     sideX: number;
     skin: { n: string; s: number; p: number; k: number; h?: string };
@@ -779,27 +780,82 @@ export class Canvas2DFallback {
 
     const w = this.width;
     const h = this.height;
+    const isTriad = st.mode === 'triad';
+
     const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, st.skyTop);
-    g.addColorStop(0.58, st.skyMid);
-    g.addColorStop(1, st.skyHoriz);
+    g.addColorStop(0, isTriad ? '#1d4ed8' : st.skyTop);
+    g.addColorStop(0.55, isTriad ? '#38bdf8' : st.skyMid);
+    g.addColorStop(1, isTriad ? '#bae6fd' : st.skyHoriz);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = 'rgba(20,38,76,0.36)';
-    ctx.beginPath();
-    ctx.moveTo(0, h * 0.72);
-    for (let x = 0; x <= w; x += 60) {
-      ctx.lineTo(x, h * 0.67 + Math.sin(x * 0.008 + 1.2) * 28);
+    if (isTriad) {
+      // Sun
+      ctx.fillStyle = 'rgba(255, 245, 180, 0.92)';
+      ctx.beginPath();
+      ctx.arc(w * 0.78, h * 0.22, Math.min(36, w * 0.05), 0, Math.PI * 2);
+      ctx.fill();
+
+      // Distant perimeter energy barrier arc
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(w * 0.5, h * 0.62, w * 0.49, h * 0.22, 0, Math.PI, Math.PI * 2);
+      ctx.stroke();
+
+      // Green grass circular arena
+      const grassG = ctx.createLinearGradient(0, h * 0.56, 0, h);
+      grassG.addColorStop(0, '#38a123');
+      grassG.addColorStop(0.4, '#48bb22');
+      grassG.addColorStop(1, '#52c42b');
+      ctx.fillStyle = grassG;
+      ctx.beginPath();
+      ctx.ellipse(w * 0.5, h * 0.72, w * 0.49, h * 0.27, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+
+      // 3 Colored Bases in perspective
+      // Base 0 (Yellow)
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(w * 0.2, h * 0.54, w * 0.12, h * 0.08);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(w * 0.2, h * 0.54, w * 0.12, h * 0.08);
+      // Base 1 (Cyan)
+      ctx.fillStyle = '#06b6d4';
+      ctx.fillRect(w * 0.44, h * 0.5, w * 0.12, h * 0.07);
+      ctx.strokeStyle = '#67e8f9';
+      ctx.strokeRect(w * 0.44, h * 0.5, w * 0.12, h * 0.07);
+      // Base 2 (Red)
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(w * 0.68, h * 0.54, w * 0.12, h * 0.08);
+      ctx.strokeStyle = '#fca5a5';
+      ctx.strokeRect(w * 0.68, h * 0.54, w * 0.12, h * 0.08);
+
+      // Jump pads
+      ctx.fillStyle = '#22d3ee';
+      ctx.beginPath();
+      ctx.ellipse(w * 0.34, h * 0.63, 16, 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(w * 0.66, h * 0.63, 16, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(20,38,76,0.36)';
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.72);
+      for (let x = 0; x <= w; x += 60) {
+        ctx.lineTo(x, h * 0.67 + Math.sin(x * 0.008 + 1.2) * 28);
+      }
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
     }
-    ctx.lineTo(w, h);
-    ctx.lineTo(0, h);
-    ctx.closePath();
-    ctx.fill();
 
     const centerX = st.tab === 'lock' ? w * 0.68 : w * 0.5;
     const baseY = h * 0.66;
-    ctx.fillStyle = '#294085';
+    ctx.fillStyle = isTriad ? '#203254' : '#294085';
     ctx.beginPath();
     ctx.ellipse(centerX, baseY + 62, Math.min(w * 0.34, 240), 42, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -897,9 +953,9 @@ export class Canvas2DFallback {
     // 1. Sky + horizon + ocean/coliseum backdrop
     const horizY = Math.max(-h * 0.6, Math.min(h * 1.6, h * 0.5 + (sp / Math.max(0.25, cp)) * focal));
     const skyG = ctx.createLinearGradient(0, 0, 0, Math.max(40, horizY));
-    skyG.addColorStop(0, isTriad ? '#09153a' : st.skyTop || '#1650c4');
-    skyG.addColorStop(0.55, isTriad ? '#14337a' : st.skyMid || '#3d98ee');
-    skyG.addColorStop(1, isTriad ? '#2458b8' : st.skyHoriz || '#c2e3fb');
+    skyG.addColorStop(0, isTriad ? '#1d4ed8' : st.skyTop || '#1650c4');
+    skyG.addColorStop(0.55, isTriad ? '#38bdf8' : st.skyMid || '#3d98ee');
+    skyG.addColorStop(1, isTriad ? '#bae6fd' : st.skyHoriz || '#c2e3fb');
     ctx.fillStyle = skyG;
     ctx.fillRect(0, 0, w, h);
 
@@ -965,18 +1021,18 @@ export class Canvas2DFallback {
         if (dCamZ < -STEP * 1.4) continue;
 
         if (isTriad) {
-          if (Math.abs(mx) > 76 || Math.abs(mz) > 76) continue;
+          if (Math.hypot(mx, mz) > 76) continue;
           const distCenter = Math.hypot(mx, mz);
           const check = ((Math.floor(mx / STEP) + Math.floor(mz / STEP)) & 1) === 1;
-          const tileHex = distCenter < 18 ? (check ? 0x203b73 : 0x1b3366) : check ? 0x172447 : 0x131d3b;
-          const fogAmt = Math.max(0, Math.min(0.42, (dCamZ - 55) / 80));
+          const tileHex = distCenter < 18 ? (check ? 0x48b62c : 0x3ea624) : check ? 0x3cb430 : 0x32a028;
+          const fogAmt = Math.max(0, Math.min(0.24, (dCamZ - 55) / 85));
           quads.push({
             depth: dCamZ,
             ax, ay, az,
             bx, by, bz,
             cx: cx_, cy: cy_, cz: cz_,
             dx: dx_, dy: dy_, dz: dz_,
-            col: shadeHex(tileHex, 1, this._fogR, this._fogG, this._fogB, fogAmt),
+            col: shadeHex(tileHex, 1, 186, 230, 253, fogAmt),
           });
           continue;
         }
@@ -1015,11 +1071,15 @@ export class Canvas2DFallback {
     }
 
     if (isTriad && st.triad) {
-      // Coliseum perimeter walls (±75m)
-      this.drawBox3D(0, 7, -75, 75, 7, 0.6, 0, 0x1a284e, '#45c8ff');
-      this.drawBox3D(0, 7, 75, 75, 7, 0.6, 0, 0x1a284e, '#45c8ff');
-      this.drawBox3D(-75, 7, 0, 0.6, 7, 75, 0, 0x1a284e, '#45c8ff');
-      this.drawBox3D(75, 7, 0, 0.6, 7, 75, 0, 0x1a284e, '#45c8ff');
+      // Circular coliseum translucent energy perimeter barrier
+      const segs = 24;
+      for (let s = 0; s < segs; s++) {
+        const a0 = (s / segs) * Math.PI * 2;
+        const a1 = ((s + 1) / segs) * Math.PI * 2;
+        const x0 = Math.cos(a0) * 75, z0 = Math.sin(a0) * 75;
+        const x1 = Math.cos(a1) * 75, z1 = Math.sin(a1) * 75;
+        this.drawQuadW(x0, 0, z0, x1, 0, z1, x1, 14, z1, x0, 14, z0, 'rgba(56,189,248,0.22)', 'rgba(125,211,252,0.45)', 1);
+      }
     }
 
     // 3. Collect all 3D world objects & sort back-to-front
@@ -1363,9 +1423,9 @@ export class Canvas2DFallback {
           const b = st.triad!.bases[it.idx];
           const yaw = Math.atan2(b.fx, b.fz);
           // Back wall, left wall, right wall, roof, pedestal, and one-way energy barrier
-          this.drawBox3D(b.cx - b.fx * 5, 2.2, b.cz - b.fz * 5, 5.1, 2.2, 0.25, yaw, 0x20356b, '#7ee8ff');
-          this.drawBox3D(b.cx - b.rx * 5, 2.2, b.cz - b.rz * 5, 0.25, 2.2, 5.1, yaw, 0x20356b, '#7ee8ff');
-          this.drawBox3D(b.cx + b.rx * 5, 2.2, b.cz + b.rz * 5, 0.25, 2.2, 5.1, yaw, 0x20356b, '#7ee8ff');
+          this.drawBox3D(b.cx - b.fx * 5, 2.2, b.cz - b.fz * 5, 5.1, 2.2, 0.25, yaw, b.color, '#ffffff');
+          this.drawBox3D(b.cx - b.rx * 5, 2.2, b.cz - b.rz * 5, 0.25, 2.2, 5.1, yaw, b.color, '#ffffff');
+          this.drawBox3D(b.cx + b.rx * 5, 2.2, b.cz + b.rz * 5, 0.25, 2.2, 5.1, yaw, b.color, '#ffffff');
           this.drawBox3D(b.cx, 4.5, b.cz, 5.1, 0.2, 5.1, yaw, 0x16244f, '#7ee8ff');
           // Armería pedestal inside base
           this.drawBox3D(b.cx - b.fx * 2.2, 0.65, b.cz - b.fz * 2.2, 0.85, 0.65, 0.65, yaw, 0xffd23f, '#ffffff');
