@@ -368,7 +368,7 @@ function launchMatchFromEntries(io: SocketIOServer, mode: string, entries: Queue
 
   if (players.size === 0) return;
 
-  const botCount = Math.max(0, targetTotal - players.size);
+  const botCount = isTriad ? Math.max(0, 3 - players.size) : Math.max(0, targetTotal - players.size);
   const match: MatchRoom = {
     id: matchId,
     mode,
