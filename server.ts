@@ -789,7 +789,7 @@ async function startServer() {
         return;
       }
       match.openedChests.add(idx);
-      io.to(`match:${matchId}`).emit('map:chestOpened', { chestIdx: idx, by: socket.id });
+      socket.to(`match:${matchId}`).emit('map:chestOpened', { chestIdx: idx, by: socket.id });
       if (typeof ack === 'function') ack({ ok: true });
     });
 

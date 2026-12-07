@@ -25,13 +25,24 @@ export interface Canvas2DMatchState {
   pr: number;
   now: number;
   T: number;
+  mode3D?: boolean;
+  fov?: number;
+  skyTop?: string;
+  skyMid?: string;
+  skyHoriz?: string;
   mapR: number;
   mapBg: HTMLCanvasElement | null;
+  heightAt?: (x: number, z: number) => number;
+  buildings?: Array<{ x: number; z: number; hx: number; hz: number; top: number; mid?: number }>;
+  cities?: Array<[number, number, number, string]>;
+  snowZone?: { ok: number; x?: number; z?: number };
   player: {
     x: number;
     y: number;
     z: number;
     yaw: number;
+    pitch?: number;
+    fp?: boolean;
     bus: boolean | number;
     down: boolean | number;
     spec: boolean | number;
@@ -40,32 +51,69 @@ export interface Canvas2DMatchState {
     gliding: boolean;
     hp: number;
     skinColor: number;
+    pantsColor?: number;
+    ph?: number;
+    tool?: number;
+    kick?: number;
+    eb?: number;
+    driveKind?: string | null;
   };
   aiming: boolean;
   buildMode: boolean;
-  buildPreview: { type: number; x: number; z: number; ry: number; canAfford: boolean } | null;
+  buildPreview: { type: number; x: number; y?: number; z: number; ry: number; canAfford: boolean } | null;
   stormR: number;
   flashAlpha: number;
   tintAlpha: number;
   trees: Array<[number, number, number]>;
   rocks: Array<{ x: number; z: number; hx: number; hz: number }>;
-  builds: Array<{ t: string; x: number; z: number; dx: number; dz: number; mat?: number; openDoor?: boolean }>;
-  chests: Array<{ x: number; z: number; open: number; reward?: { resolved?: boolean } }>;
-  loot: Array<{ x: number; z: number; taken: number; t: number; rarity?: number }>;
-  vehicles: Array<{ x: number; z: number; yaw: number; k: string; dead?: number }>;
-  bots: Array<{ x: number; z: number; yaw: number; dead: number; air: number; team: number; boss?: number; fl?: number }>;
-  minis: Array<{ x: number; z: number; dead: number; snow?: number }>;
-  snowman: { x: number; z: number; dead: number } | null;
-  remotes: Array<{ x: number; z: number; yaw: number; dead: boolean; bus: boolean; ally: boolean }>;
-  drops: Array<{ x: number; z: number; taken: number; kind: string }>;
-  hammer: { x: number; z: number; taken: number } | null;
-  pings: Array<{ x: number; z: number; kind: 'loc' | 'enemy' }>;
-  tracers: Array<{ ax: number; az: number; bx: number; bz: number; ttl: number; col: string }>;
-  bus: { x: number; z: number; dx: number; dz: number; done: number };
+  builds: Array<{ t: string; x: number; y?: number; z: number; dx: number; dz: number; mat?: number; openDoor?: boolean }>;
+  chests: Array<{ x: number; y?: number; z: number; open: number; reward?: { resolved?: boolean } }>;
+  loot: Array<{ x: number; y?: number; z: number; taken: number; t: number; rarity?: number }>;
+  vehicles: Array<{ x: number; y?: number; z: number; yaw: number; k: string; dead?: number }>;
+  bots: Array<{
+    x: number;
+    y?: number;
+    z: number;
+    yaw: number;
+    dead: number;
+    air: number;
+    team: number;
+    boss?: number;
+    fl?: number;
+    hp?: number;
+    sk?: number;
+  }>;
+  minis: Array<{ x: number; y?: number; z: number; dead: number; snow?: number }>;
+  snowman: { x: number; y?: number; z: number; dead: number } | null;
+  remotes: Array<{
+    x: number;
+    y?: number;
+    z: number;
+    yaw: number;
+    dead: boolean;
+    bus: boolean;
+    ally: boolean;
+    gl?: boolean;
+    cr?: number;
+    fl?: number;
+    skinColor?: number;
+  }>;
+  drops: Array<{ x: number; y?: number; z: number; taken: number; kind: string }>;
+  hammer: { x: number; y?: number; z: number; taken: number } | null;
+  pings: Array<{ x: number; y?: number; z: number; kind: 'loc' | 'enemy' }>;
+  tracers: Array<{ ax: number; ay?: number; az: number; bx: number; by?: number; bz: number; ttl: number; col: string }>;
+  bus: { x: number; y?: number; z: number; dx: number; dz: number; done: number };
 }
 
 function hexCss(n: number): string {
   return '#' + (n >>> 0).toString(16).padStart(6, '0').slice(-6);
+}
+
+function shadeHex(n: number, mul: number): string {
+  const r = Math.min(255, Math.max(0, Math.round(((n >> 16) & 255) * mul)));
+  const g = Math.min(255, Math.max(0, Math.round(((n >> 8) & 255) * mul)));
+  const b = Math.min(255, Math.max(0, Math.round((n & 255) * mul)));
+  return `rgb(${r},${g},${b})`;
 }
 
 export function detectWebGLSupport(): boolean {
@@ -173,13 +221,62 @@ export function create2DThumb(key: string, colorHex = 0x8fc8ff, label = ''): str
   }
 }
 
+interface DrawItem3D {
+  depth: number;
+  kind: number; // 0=building, 1=tree, 2=rock, 3=build, 4=chest, 5=loot, 6=veh, 7=bot, 8=mini, 9=snowman, 10=remote, 11=drop, 12=hammer, 13=ping, 14=player, 15=bus, 16=buildPreview
+  idx: number;
+}
+
+interface TerrainQuad {
+  depth: number;
+  ax: number; ay: number; az: number;
+  bx: number; by: number; bz: number;
+  cx: number; cy: number; cz: number;
+  dx: number; dy: number; dz: number;
+  col: string;
+}
+
+const ZN = 0.4;
+const RAR_COLS = ['#aeb4bf', '#42d65b', '#45a7ff', '#bd65ff', '#ff9d32', '#55e8e8', '#ffe34a'];
+const MAT_COLS = [0xc99658, 0x8d949e, 0x6f87a0];
+
 export class Canvas2DFallback {
   readonly domElement: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private width = 1280;
   private height = 720;
   private pr = 1;
+  private is3D = true;
   private lastCam = { x: 0, z: 0, yaw: 0, scale: 9 };
+  private cam3 = {
+    x: 0,
+    y: 4,
+    z: 6,
+    rx: 1,
+    ry: 0,
+    rz: 0,
+    ux: 0,
+    uy: 1,
+    uz: 0,
+    fx: 0,
+    fy: 0,
+    fz: -1,
+    focal: 600,
+  };
+
+  // Pre-allocated scratch buffers to keep GC zero during 3D loop
+  private _inX = new Float64Array(12);
+  private _inY = new Float64Array(12);
+  private _inZ = new Float64Array(12);
+  private _outX = new Float64Array(12);
+  private _outY = new Float64Array(12);
+  private _outZ = new Float64Array(12);
+  private _tGridX = new Float32Array(225);
+  private _tGridY = new Float32Array(225);
+  private _tGridZ = new Float32Array(225);
+  private _tGridH = new Float32Array(225);
+  private _tQuads: TerrainQuad[] = [];
+  private _items: DrawItem3D[] = [];
 
   constructor() {
     this.domElement = document.createElement('canvas');
@@ -201,6 +298,20 @@ export class Canvas2DFallback {
   }
 
   projectToScreen(wx: number, wy: number, wz: number): { x: number; y: number; visible: boolean } {
+    if (this.is3D) {
+      const c = this.cam3;
+      const dx = wx - c.x;
+      const dy = wy - c.y;
+      const dz = wz - c.z;
+      const cz = dx * c.fx + dy * c.fy + dz * c.fz;
+      if (cz <= 0.35) return { x: -9999, y: -9999, visible: false };
+      const cx = dx * c.rx + dy * c.ry + dz * c.rz;
+      const cy = dx * c.ux + dy * c.uy + dz * c.uz;
+      const sx = this.width * 0.5 + (cx / cz) * c.focal;
+      const sy = this.height * 0.5 - (cy / cz) * c.focal;
+      const visible = sx >= -120 && sx <= this.width + 120 && sy >= -120 && sy <= this.height + 120;
+      return { x: sx, y: sy, visible };
+    }
     const { x: cx, z: cz, yaw, scale } = this.lastCam;
     const dx = wx - cx;
     const dz = wz - cz;
@@ -212,6 +323,339 @@ export class Canvas2DFallback {
     const sy = this.height * 0.54 + rz * scale - wy * 1.4;
     const visible = sx >= -80 && sx <= this.width + 80 && sy >= -80 && sy <= this.height + 80;
     return { x: sx, y: sy, visible };
+  }
+
+  private toCam(wx: number, wy: number, wz: number): [number, number, number] {
+    const c = this.cam3;
+    const dx = wx - c.x;
+    const dy = wy - c.y;
+    const dz = wz - c.z;
+    return [
+      dx * c.rx + dy * c.ry + dz * c.rz,
+      dx * c.ux + dy * c.uy + dz * c.uz,
+      dx * c.fx + dy * c.fy + dz * c.fz,
+    ];
+  }
+
+  private drawCamPoly(n: number, fill: string, stroke?: string, lineWidth = 1) {
+    let allBehind = true;
+    let allFront = true;
+    for (let i = 0; i < n; i++) {
+      if (this._inZ[i] >= ZN) allBehind = false;
+      else allFront = false;
+    }
+    if (allBehind) return;
+
+    let count = n;
+    if (!allFront) {
+      let outN = 0;
+      for (let i = 0; i < n; i++) {
+        const p = (i + n - 1) % n;
+        const ax = this._inX[p];
+        const ay = this._inY[p];
+        const az = this._inZ[p];
+        const bx = this._inX[i];
+        const by = this._inY[i];
+        const bz = this._inZ[i];
+        const inA = az >= ZN;
+        const inB = bz >= ZN;
+        if (inA !== inB) {
+          const t = (ZN - az) / (bz - az || 1e-6);
+          this._outX[outN] = ax + (bx - ax) * t;
+          this._outY[outN] = ay + (by - ay) * t;
+          this._outZ[outN] = ZN;
+          outN++;
+        }
+        if (inB) {
+          this._outX[outN] = bx;
+          this._outY[outN] = by;
+          this._outZ[outN] = bz;
+          outN++;
+        }
+      }
+      if (outN < 3) return;
+      for (let i = 0; i < outN; i++) {
+        this._inX[i] = this._outX[i];
+        this._inY[i] = this._outY[i];
+        this._inZ[i] = this._outZ[i];
+      }
+      count = outN;
+    }
+
+    const hw = this.width * 0.5;
+    const hh = this.height * 0.5;
+    const f = this.cam3.focal;
+    const ctx = this.ctx;
+    let minX = 1e9;
+    let maxX = -1e9;
+    let minY = 1e9;
+    let maxY = -1e9;
+
+    ctx.beginPath();
+    for (let i = 0; i < count; i++) {
+      const z = this._inZ[i];
+      const sx = hw + (this._inX[i] / z) * f;
+      const sy = hh - (this._inY[i] / z) * f;
+      if (sx < minX) minX = sx;
+      if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    if (maxX < -40 || minX > this.width + 40 || maxY < -40 || minY > this.height + 40) return;
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+    }
+  }
+
+  private drawQuadW(
+    ax: number, ay: number, az: number,
+    bx: number, by: number, bz: number,
+    cx: number, cy: number, cz: number,
+    dx: number, dy: number, dz: number,
+    fill: string,
+    stroke?: string,
+    lw = 1
+  ) {
+    const p0 = this.toCam(ax, ay, az);
+    const p1 = this.toCam(bx, by, bz);
+    const p2 = this.toCam(cx, cy, cz);
+    const p3 = this.toCam(dx, dy, dz);
+    this._inX[0] = p0[0]; this._inY[0] = p0[1]; this._inZ[0] = p0[2];
+    this._inX[1] = p1[0]; this._inY[1] = p1[1]; this._inZ[1] = p1[2];
+    this._inX[2] = p2[0]; this._inY[2] = p2[1]; this._inZ[2] = p2[2];
+    this._inX[3] = p3[0]; this._inY[3] = p3[1]; this._inZ[3] = p3[2];
+    this.drawCamPoly(4, fill, stroke, lw);
+  }
+
+  private drawTriW(
+    ax: number, ay: number, az: number,
+    bx: number, by: number, bz: number,
+    cx: number, cy: number, cz: number,
+    fill: string,
+    stroke?: string
+  ) {
+    const p0 = this.toCam(ax, ay, az);
+    const p1 = this.toCam(bx, by, bz);
+    const p2 = this.toCam(cx, cy, cz);
+    this._inX[0] = p0[0]; this._inY[0] = p0[1]; this._inZ[0] = p0[2];
+    this._inX[1] = p1[0]; this._inY[1] = p1[1]; this._inZ[1] = p1[2];
+    this._inX[2] = p2[0]; this._inY[2] = p2[1]; this._inZ[2] = p2[2];
+    this.drawCamPoly(3, fill, stroke, 1);
+  }
+
+  private drawLineW(
+    ax: number, ay: number, az: number,
+    bx: number, by: number, bz: number,
+    stroke: string,
+    lw: number
+  ) {
+    const p0 = this.toCam(ax, ay, az);
+    const p1 = this.toCam(bx, by, bz);
+    let x0 = p0[0], y0 = p0[1], z0 = p0[2];
+    let x1 = p1[0], y1 = p1[1], z1 = p1[2];
+    if (z0 < ZN && z1 < ZN) return;
+    if (z0 < ZN) {
+      const t = (ZN - z0) / (z1 - z0 || 1e-6);
+      x0 += (x1 - x0) * t;
+      y0 += (y1 - y0) * t;
+      z0 = ZN;
+    } else if (z1 < ZN) {
+      const t = (ZN - z1) / (z0 - z1 || 1e-6);
+      x1 += (x0 - x1) * t;
+      y1 += (y0 - y1) * t;
+      z1 = ZN;
+    }
+    const hw = this.width * 0.5;
+    const hh = this.height * 0.5;
+    const f = this.cam3.focal;
+    this.ctx.strokeStyle = stroke;
+    this.ctx.lineWidth = lw;
+    this.ctx.beginPath();
+    this.ctx.moveTo(hw + (x0 / z0) * f, hh - (y0 / z0) * f);
+    this.ctx.lineTo(hw + (x1 / z1) * f, hh - (y1 / z1) * f);
+    this.ctx.stroke();
+  }
+
+  private drawBox3D(
+    x: number,
+    y: number,
+    z: number,
+    hx: number,
+    hy: number,
+    hz: number,
+    yaw: number,
+    colHex: number,
+    stroke?: string,
+    alpha = 1
+  ) {
+    const cy = Math.cos(yaw);
+    const sy = Math.sin(yaw);
+    const rx = cy * hx;
+    const rz = -sy * hx;
+    const fx = sy * hz;
+    const fz = cy * hz;
+    const y0 = y - hy;
+    const y1 = y + hy;
+
+    const dxCam = this.cam3.x - x;
+    const dyCam = this.cam3.y - y;
+    const dzCam = this.cam3.z - z;
+
+    if (alpha < 1) {
+      this.ctx.save();
+      this.ctx.globalAlpha = alpha;
+    }
+
+    // Sides facing camera
+    const sideDotR = dxCam * cy + dzCam * -sy;
+    if (sideDotR > hx) {
+      this.drawQuadW(
+        x + rx - fx, y0, z + rz - fz,
+        x + rx + fx, y0, z + rz + fz,
+        x + rx + fx, y1, z + rz + fz,
+        x + rx - fx, y1, z + rz - fz,
+        shadeHex(colHex, 0.78),
+        stroke
+      );
+    } else if (sideDotR < -hx) {
+      this.drawQuadW(
+        x - rx + fx, y0, z - rz + fz,
+        x - rx - fx, y0, z - rz - fz,
+        x - rx - fx, y1, z - rz - fz,
+        x - rx + fx, y1, z - rz + fz,
+        shadeHex(colHex, 0.72),
+        stroke
+      );
+    }
+
+    const sideDotF = dxCam * sy + dzCam * cy;
+    if (sideDotF > hz) {
+      this.drawQuadW(
+        x - rx + fx, y0, z - rz + fz,
+        x + rx + fx, y0, z + rz + fz,
+        x + rx + fx, y1, z + rz + fz,
+        x - rx + fx, y1, z - rz + fz,
+        shadeHex(colHex, 0.9),
+        stroke
+      );
+    } else if (sideDotF < -hz) {
+      this.drawQuadW(
+        x + rx - fx, y0, z + rz - fz,
+        x - rx - fx, y0, z - rz - fz,
+        x - rx - fx, y1, z - rz - fz,
+        x + rx - fx, y1, z + rz - fz,
+        shadeHex(colHex, 0.84),
+        stroke
+      );
+    }
+
+    // Top or bottom face
+    if (dyCam > hy) {
+      this.drawQuadW(
+        x - rx - fx, y1, z - rz - fz,
+        x + rx - fx, y1, z + rz - fz,
+        x + rx + fx, y1, z + rz + fz,
+        x - rx + fx, y1, z - rz + fz,
+        shadeHex(colHex, 1.06),
+        stroke
+      );
+    } else if (dyCam < -hy) {
+      this.drawQuadW(
+        x - rx - fx, y0, z - rz - fz,
+        x + rx - fx, y0, z + rz - fz,
+        x + rx + fx, y0, z + rz + fz,
+        x - rx + fx, y0, z - rz + fz,
+        shadeHex(colHex, 0.55),
+        stroke
+      );
+    }
+
+    if (alpha < 1) {
+      this.ctx.restore();
+    }
+  }
+
+  private drawChar3D(
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+    skinHex: number,
+    pantsHex: number,
+    cr: number,
+    gliding: boolean,
+    fl: number,
+    walkPhase: number,
+    isBoss = false,
+    isDown = false
+  ) {
+    const sc = isBoss ? 1.55 : 1;
+    const hScale = cr ? 0.72 : 1;
+    const stride = Math.sin(walkPhase) * 0.22;
+    const ctx = this.ctx;
+
+    if (isDown) {
+      this.drawBox3D(x, y + 0.35, z, 0.45 * sc, 0.3 * sc, 0.75 * sc, yaw, skinHex, 'rgba(0,0,0,0.35)');
+      return;
+    }
+
+    // Glider canopy
+    if (gliding) {
+      this.drawBox3D(x, y + 2.8 * sc, z, 1.8, 0.14, 0.8, yaw, 0x3fe0ff, '#ffffff');
+      this.drawLineW(x, y + 1.5, z, x - 1.3, y + 2.75, z, 'rgba(255,255,255,0.65)', 1.5);
+      this.drawLineW(x, y + 1.5, z, x + 1.3, y + 2.75, z, 'rgba(255,255,255,0.65)', 1.5);
+    }
+
+    // Legs
+    const cy = Math.cos(yaw);
+    const sy = Math.sin(yaw);
+    const legH = 0.38 * hScale * sc;
+    this.drawBox3D(x - cy * 0.16 * sc + sy * stride, y + legH, z + sy * 0.16 * sc + cy * stride, 0.13 * sc, legH, 0.14 * sc, yaw, pantsHex);
+    this.drawBox3D(x + cy * 0.16 * sc - sy * stride, y + legH, z - sy * 0.16 * sc - cy * stride, 0.13 * sc, legH, 0.14 * sc, yaw, pantsHex);
+
+    // Torso
+    const torsoY = y + (0.76 + 0.36) * hScale * sc;
+    this.drawBox3D(x, torsoY, z, 0.32 * sc, 0.38 * hScale * sc, 0.19 * sc, yaw, skinHex, 'rgba(0,0,0,0.28)');
+
+    // Head
+    const headY = y + (1.52 + 0.25) * hScale * sc;
+    this.drawBox3D(x, headY, z, 0.24 * sc, 0.24 * sc, 0.24 * sc, yaw, 0xf2c9a0, 'rgba(0,0,0,0.25)');
+    if (isBoss) {
+      this.drawBox3D(x, headY + 0.32 * sc, z, 0.2 * sc, 0.12 * sc, 0.2 * sc, yaw, 0xffd23f);
+    }
+
+    // Gun forward
+    const gx = x - sy * 0.55 * sc + cy * 0.28 * sc;
+    const gy = y + 1.18 * hScale * sc;
+    const gz = z - cy * 0.55 * sc - sy * 0.28 * sc;
+    this.drawBox3D(gx, gy, gz, 0.08 * sc, 0.09 * sc, 0.35 * sc, yaw, 0x2a2e38);
+
+    // Muzzle flash
+    if (fl > 0) {
+      const mx = x - sy * 1.05 * sc + cy * 0.28 * sc;
+      const mz = z - cy * 1.05 * sc - sy * 0.28 * sc;
+      const p = this.toCam(mx, gy, mz);
+      if (p[2] > 0.4) {
+        const sx = this.width * 0.5 + (p[0] / p[2]) * this.cam3.focal;
+        const syS = this.height * 0.5 - (p[1] / p[2]) * this.cam3.focal;
+        const rad = Math.max(4, Math.min(28, (0.45 / p[2]) * this.cam3.focal));
+        ctx.fillStyle = '#fff49c';
+        ctx.beginPath();
+        ctx.arc(sx, syS, rad, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,155,40,0.65)';
+        ctx.beginPath();
+        ctx.arc(sx, syS, rad * 1.65, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 
   private drawLobbyCharacter(
@@ -229,13 +673,11 @@ export class Canvas2DFallback {
     const wave = emoteId >= 0 ? Math.sin(emoteT * 9.0) * 18 * sc : 0;
     ctx.translate(cx, cy - hop);
 
-    // Shadow
     ctx.fillStyle = 'rgba(0,0,0,0.34)';
     ctx.beginPath();
     ctx.ellipse(0, 86 * sc + hop, 38 * sc, 11 * sc, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Glider preview in locker
     if (showGlider) {
       ctx.fillStyle = hexCss(skin.p);
       ctx.strokeStyle = '#ffffff';
@@ -246,34 +688,28 @@ export class Canvas2DFallback {
       ctx.stroke();
     }
 
-    // Legs
     ctx.fillStyle = hexCss(skin.p);
     ctx.fillRect(-20 * sc, 34 * sc, 16 * sc, 46 * sc);
     ctx.fillRect(4 * sc, 34 * sc, 16 * sc, 46 * sc);
 
-    // Torso
     ctx.fillStyle = hexCss(skin.s);
     ctx.fillRect(-25 * sc, -24 * sc, 50 * sc, 60 * sc);
     ctx.strokeStyle = 'rgba(0,0,0,0.3)';
     ctx.lineWidth = 2;
     ctx.strokeRect(-25 * sc, -24 * sc, 50 * sc, 60 * sc);
 
-    // Arms
     ctx.fillStyle = hexCss(skin.s);
     ctx.fillRect(-40 * sc, -20 * sc - wave * 0.5, 13 * sc, 46 * sc);
     ctx.fillRect(27 * sc, -20 * sc + wave * 0.5, 13 * sc, 46 * sc);
 
-    // Head
     ctx.fillStyle = hexCss(skin.k);
     ctx.fillRect(-20 * sc, -66 * sc, 40 * sc, 38 * sc);
     ctx.strokeRect(-20 * sc, -66 * sc, 40 * sc, 38 * sc);
 
-    // Eyes
     ctx.fillStyle = '#141728';
     ctx.fillRect(-10 * sc, -52 * sc, 6 * sc, 7 * sc);
     ctx.fillRect(4 * sc, -52 * sc, 6 * sc, 7 * sc);
 
-    // Crown / Hat / Accessory hint
     if (skin.h === 'crown') {
       ctx.fillStyle = '#ffd23f';
       ctx.fillRect(-16 * sc, -78 * sc, 32 * sc, 12 * sc);
@@ -299,7 +735,6 @@ export class Canvas2DFallback {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
 
-    // Stylized distant hills
     ctx.fillStyle = 'rgba(20,38,76,0.36)';
     ctx.beginPath();
     ctx.moveTo(0, h * 0.72);
@@ -311,7 +746,6 @@ export class Canvas2DFallback {
     ctx.closePath();
     ctx.fill();
 
-    // Lobby ground & pedestal
     const centerX = st.tab === 'lock' ? w * 0.68 : w * 0.5;
     const baseY = h * 0.66;
     ctx.fillStyle = '#294085';
@@ -353,6 +787,490 @@ export class Canvas2DFallback {
   }
 
   renderMatch(st: Canvas2DMatchState) {
+    if (st.mode3D !== false) {
+      this.is3D = true;
+      this.renderMatch3D(st);
+    } else {
+      this.is3D = false;
+      this.renderMatch2D(st);
+    }
+  }
+
+  private renderMatch3D(st: Canvas2DMatchState) {
+    const ctx = this.ctx;
+    const w = this.width;
+    const h = this.height;
+    const { player } = st;
+    const heightAt = st.heightAt || (() => 0);
+
+    const yaw = player.yaw;
+    const pitch = player.pitch ?? 0.05;
+    const sy = Math.sin(yaw);
+    const cy = Math.cos(yaw);
+    const sp = Math.sin(pitch);
+    const cp = Math.cos(pitch);
+
+    const fx = -sy * cp;
+    const fy = sp;
+    const fz = -cy * cp;
+    const rx = cy;
+    const ry = 0;
+    const rz = -sy;
+    const ux = sy * sp;
+    const uy = cp;
+    const uz = cy * sp;
+
+    const camDist = player.bus ? 11 : player.fp ? -0.25 : player.driveKind ? (player.driveKind === 'hover' ? 5.8 : 6.4) : st.aiming ? 2.4 : 4.2;
+    const hx = player.x + cy * (player.fp ? 0 : 0.9);
+    const hy = player.y + (player.fp ? 1.62 : 1.74 - 0.35 * player.cr);
+    const hz = player.z - sy * (player.fp ? 0 : 0.9);
+    let camX = hx - fx * camDist;
+    let camY = hy - fy * camDist;
+    let camZ = hz - fz * camDist;
+    camY = Math.max(camY, heightAt(camX, camZ) + 0.65);
+
+    const fov = st.fov || (st.aiming ? 46 : 70);
+    const focal = (h * 0.5) / Math.tan(((fov * Math.PI) / 180) * 0.5);
+
+    this.cam3 = { x: camX, y: camY, z: camZ, rx, ry, rz, ux, uy, uz, fx, fy, fz, focal };
+
+    ctx.save();
+    ctx.setTransform(this.pr, 0, 0, this.pr, 0, 0);
+
+    // 1. Sky + horizon + ocean backdrop
+    const horizY = Math.max(-h * 0.6, Math.min(h * 1.6, h * 0.5 + (sp / Math.max(0.25, cp)) * focal));
+    const skyG = ctx.createLinearGradient(0, 0, 0, Math.max(40, horizY));
+    skyG.addColorStop(0, st.skyTop || '#1650c4');
+    skyG.addColorStop(0.55, st.skyMid || '#3d98ee');
+    skyG.addColorStop(1, st.skyHoriz || '#c2e3fb');
+    ctx.fillStyle = skyG;
+    ctx.fillRect(0, 0, w, h);
+
+    if (horizY < h) {
+      const seaG = ctx.createLinearGradient(0, Math.max(0, horizY), 0, h);
+      seaG.addColorStop(0, '#2a7bb3');
+      seaG.addColorStop(1, '#14446b');
+      ctx.fillStyle = seaG;
+      ctx.fillRect(0, Math.max(0, horizY), w, h - Math.max(0, horizY));
+    }
+
+    // Sun disc
+    const sunDot = fx * 0.45 + fy * 0.85 + fz * 0.26;
+    if (sunDot > 0.1) {
+      const sunCx = rx * 0.45 + ry * 0.85 + rz * 0.26;
+      const sunCy = ux * 0.45 + uy * 0.85 + uz * 0.26;
+      const sx = w * 0.5 + (sunCx / sunDot) * focal;
+      const syS = h * 0.5 - (sunCy / sunDot) * focal;
+      ctx.fillStyle = 'rgba(255,245,195,0.88)';
+      ctx.beginPath();
+      ctx.arc(sx, syS, 28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. Local 3D Terrain Grid
+    const STEP = player.bus ? 24 : 13;
+    const GRID = 15; // 15x15 vertices => 14x14 = 196 quads
+    const HALF = 7;
+    const gx0 = Math.floor(camX / STEP) * STEP;
+    const gz0 = Math.floor(camZ / STEP) * STEP;
+    const snowX = st.snowZone?.ok ? (st.snowZone.x ?? 1e5) : 1e5;
+    const snowZ = st.snowZone?.ok ? (st.snowZone.z ?? 1e5) : 1e5;
+    const cities = st.cities || [];
+
+    for (let iz = 0; iz < GRID; iz++) {
+      const wz = gz0 + (iz - HALF) * STEP;
+      for (let ix = 0; ix < GRID; ix++) {
+        const wx = gx0 + (ix - HALF) * STEP;
+        const k = iz * GRID + ix;
+        const wy = Math.max(-0.35, heightAt(wx, wz));
+        this._tGridX[k] = wx;
+        this._tGridY[k] = wy;
+        this._tGridZ[k] = wz;
+        this._tGridH[k] = wy;
+      }
+    }
+
+    const quads = this._tQuads;
+    quads.length = 0;
+    for (let iz = 0; iz < GRID - 1; iz++) {
+      for (let ix = 0; ix < GRID - 1; ix++) {
+        const k0 = iz * GRID + ix;
+        const k1 = k0 + 1;
+        const k2 = k0 + GRID + 1;
+        const k3 = k0 + GRID;
+        const ax = this._tGridX[k0], ay = this._tGridY[k0], az = this._tGridZ[k0];
+        const bx = this._tGridX[k1], by = this._tGridY[k1], bz = this._tGridZ[k1];
+        const cx_ = this._tGridX[k2], cy_ = this._tGridY[k2], cz_ = this._tGridZ[k2];
+        const dx_ = this._tGridX[k3], dy_ = this._tGridY[k3], dz_ = this._tGridZ[k3];
+        const mx = (ax + cx_) * 0.5;
+        const mz = (az + cz_) * 0.5;
+        const dCamZ = (mx - camX) * fx + ((ay + cy_) * 0.5 - camY) * fy + (mz - camZ) * fz;
+        if (dCamZ < -STEP * 1.4) continue;
+        const avgH = (this._tGridH[k0] + this._tGridH[k1] + this._tGridH[k2] + this._tGridH[k3]) * 0.25;
+        if (avgH <= -0.34 && Math.hypot(mx, mz) > st.mapR + 10) continue;
+
+        let baseHex = 0x5aa83c;
+        if (avgH < -0.22) baseHex = 0x2273a6;
+        else if (avgH < 1.35) baseHex = 0xe3cf8e;
+        else if (Math.hypot(mx - snowX, mz - snowZ) < 92) baseHex = 0xeaf4fc;
+        else if (cities.some(([cX, cZ, cR]) => Math.abs(mx - cX) <= cR && Math.abs(mz - cZ) <= cR)) baseHex = 0x9aa0aa;
+        else if (avgH > 26) baseHex = 0xeaf2f8;
+        else if (avgH > 13.5) baseHex = 0x8f8b80;
+        else if (((ix + iz) & 1) === 1) baseHex = 0x529c36;
+
+        const slopeShade = 1 + Math.max(-0.2, Math.min(0.2, (ay - cy_) * 0.035));
+        const outStorm = Math.hypot(mx, mz) > st.stormR;
+        const col = outStorm ? shadeHex(0x6b3fa0, slopeShade) : shadeHex(baseHex, slopeShade);
+        quads.push({
+          depth: dCamZ,
+          ax, ay, az,
+          bx, by, bz,
+          cx: cx_, cy: cy_, cz: cz_,
+          dx: dx_, dy: dy_, dz: dz_,
+          col,
+        });
+      }
+    }
+    quads.sort((a, b) => b.depth - a.depth);
+    for (let i = 0; i < quads.length; i++) {
+      const q = quads[i];
+      this.drawQuadW(q.ax, q.ay, q.az, q.bx, q.by, q.bz, q.cx, q.cy, q.cz, q.dx, q.dy, q.dz, q.col, 'rgba(0,0,0,0.06)', 0.6);
+    }
+
+    // 3. Collect all 3D world objects & sort back-to-front
+    const items = this._items;
+    items.length = 0;
+    const maxDist = player.bus ? 210 : 105;
+
+    const addObj = (kind: number, idx: number, ox: number, oy: number, oz: number, radius = 4) => {
+      const dx = ox - camX;
+      const dy = oy - camY;
+      const dz = oz - camZ;
+      const cz = dx * fx + dy * fy + dz * fz;
+      if (cz < -radius || cz > maxDist) return;
+      const cx = dx * rx + dy * ry + dz * rz;
+      if (Math.abs(cx) > Math.max(8, cz) * (w / Math.max(1, h)) * 0.85 + radius * 2.2) return;
+      items.push({ depth: cz, kind, idx });
+    };
+
+    const buildings = st.buildings || [];
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      addObj(0, i, b.x, (b.top + heightAt(b.x, b.z)) * 0.5, b.z, Math.max(b.hx, b.hz) + 4);
+    }
+    for (let i = 0; i < st.trees.length; i++) {
+      const t = st.trees[i];
+      if (t[2] <= 0) continue;
+      addObj(1, i, t[0], heightAt(t[0], t[1]) + 2, t[1], 3);
+    }
+    for (let i = 0; i < st.rocks.length; i++) {
+      const r = st.rocks[i];
+      addObj(2, i, r.x, heightAt(r.x, r.z) + 1, r.z, Math.max(r.hx, r.hz) + 2);
+    }
+    for (let i = 0; i < st.builds.length; i++) {
+      const b = st.builds[i];
+      addObj(3, i, b.x, b.y ?? heightAt(b.x, b.z), b.z, 4);
+    }
+    for (let i = 0; i < st.chests.length; i++) {
+      const c = st.chests[i];
+      if (c.open && c.reward?.resolved) continue;
+      addObj(4, i, c.x, c.y ?? heightAt(c.x, c.z), c.z, 2);
+    }
+    for (let i = 0; i < st.loot.length; i++) {
+      const l = st.loot[i];
+      if (l.taken) continue;
+      addObj(5, i, l.x, l.y ?? heightAt(l.x, l.z), l.z, 2);
+    }
+    for (let i = 0; i < st.vehicles.length; i++) {
+      const v = st.vehicles[i];
+      if (v.dead) continue;
+      addObj(6, i, v.x, v.y ?? heightAt(v.x, v.z), v.z, 4);
+    }
+    for (let i = 0; i < st.bots.length; i++) {
+      const b = st.bots[i];
+      if (b.dead || b.air === 2) continue;
+      addObj(7, i, b.x, b.y ?? heightAt(b.x, b.z), b.z, 2);
+    }
+    for (let i = 0; i < st.minis.length; i++) {
+      const m = st.minis[i];
+      if (m.dead) continue;
+      addObj(8, i, m.x, m.y ?? heightAt(m.x, m.z), m.z, 1.5);
+    }
+    if (st.snowman && !st.snowman.dead) {
+      addObj(9, 0, st.snowman.x, st.snowman.y ?? heightAt(st.snowman.x, st.snowman.z), st.snowman.z, 4);
+    }
+    for (let i = 0; i < st.remotes.length; i++) {
+      const rp = st.remotes[i];
+      if (rp.dead || rp.bus) continue;
+      addObj(10, i, rp.x, rp.y ?? heightAt(rp.x, rp.z), rp.z, 2);
+    }
+    for (let i = 0; i < st.drops.length; i++) {
+      const d = st.drops[i];
+      if (d.taken) continue;
+      addObj(11, i, d.x, d.y ?? heightAt(d.x, d.z), d.z, 4);
+    }
+    if (st.hammer && !st.hammer.taken) {
+      addObj(12, 0, st.hammer.x, st.hammer.y ?? heightAt(st.hammer.x, st.hammer.z), st.hammer.z, 3);
+    }
+    for (let i = 0; i < st.pings.length; i++) {
+      const p = st.pings[i];
+      addObj(13, i, p.x, p.y ?? heightAt(p.x, p.z), p.z, 3);
+    }
+    if (!player.fp && !player.bus && !player.spec && !player.driveKind) {
+      addObj(14, 0, player.x, player.y + 1, player.z, 2);
+    }
+    if (!st.bus.done) {
+      addObj(15, 0, st.bus.x, st.bus.y ?? 135, st.bus.z, 12);
+    }
+    if (st.buildMode && st.buildPreview && !player.bus) {
+      const bp = st.buildPreview;
+      addObj(16, 0, bp.x, bp.y ?? heightAt(bp.x, bp.z), bp.z, 4);
+    }
+
+    items.sort((a, b) => b.depth - a.depth);
+
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      switch (it.kind) {
+        case 0: {
+          const b = buildings[it.idx];
+          const base = Math.max(0, heightAt(b.x, b.z));
+          const ht = Math.max(4, b.top - base);
+          const inside =
+            Math.abs(camX - b.x) < b.hx + 0.5 &&
+            Math.abs(camZ - b.z) < b.hz + 0.5 &&
+            camY < b.top + 0.5;
+          const wallCol = b.mid ? 0x6a7285 : 0xc8a484;
+          this.drawBox3D(b.x, base + ht * 0.5, b.z, b.hx, ht * 0.5, b.hz, 0, wallCol, 'rgba(0,0,0,0.22)', inside ? 0.25 : 1);
+          if (!b.mid && !inside) {
+            const rTop = b.top + 2.2;
+            const x0 = b.x - b.hx * 1.04, x1 = b.x + b.hx * 1.04;
+            const z0 = b.z - b.hz * 1.04, z1 = b.z + b.hz * 1.04;
+            this.drawTriW(x0, b.top, z0, x1, b.top, z0, b.x, rTop, b.z, '#9e4738', 'rgba(0,0,0,0.25)');
+            this.drawTriW(x1, b.top, z0, x1, b.top, z1, b.x, rTop, b.z, '#b55442', 'rgba(0,0,0,0.25)');
+            this.drawTriW(x1, b.top, z1, x0, b.top, z1, b.x, rTop, b.z, '#c75e4a', 'rgba(0,0,0,0.25)');
+            this.drawTriW(x0, b.top, z1, x0, b.top, z0, b.x, rTop, b.z, '#8c3d30', 'rgba(0,0,0,0.25)');
+          }
+          break;
+        }
+        case 1: {
+          const t = st.trees[it.idx];
+          const ty = heightAt(t[0], t[1]);
+          this.drawBox3D(t[0], ty + 1.4, t[1], 0.35, 1.4, 0.35, 0, 0x6b4423);
+          this.drawBox3D(t[0], ty + 3.8, t[1], 1.7, 1.4, 1.7, 0, 0x2d8a34, 'rgba(0,0,0,0.18)');
+          this.drawBox3D(t[0], ty + 5.2, t[1], 1.1, 0.9, 1.1, 0, 0x49ab40);
+          break;
+        }
+        case 2: {
+          const r = st.rocks[it.idx];
+          const ry_ = heightAt(r.x, r.z);
+          this.drawBox3D(r.x, ry_ + r.hx * 0.45, r.z, r.hx, r.hx * 0.5, r.hz, 0.35, 0x7e7d78, 'rgba(0,0,0,0.22)');
+          break;
+        }
+        case 3: {
+          const b = st.builds[it.idx];
+          const by = b.y ?? heightAt(b.x, b.z);
+          const col = MAT_COLS[b.mat || 0] || MAT_COLS[0];
+          const alpha = b.openDoor ? 0.5 : 1;
+          if (b.t === 'w') {
+            this.drawBox3D(b.x, by + 1.5, b.z, b.dx ? 0.2 : 2, 1.5, b.dx ? 2 : 0.2, 0, col, '#231d16', alpha);
+          } else if (b.t === 'r') {
+            const ry_ = Math.atan2(b.dx, b.dz);
+            this.drawQuadW(
+              b.x - 2, by, b.z - 2,
+              b.x + 2, by, b.z - 2,
+              b.x + 2, by + 3, b.z + 2,
+              b.x - 2, by + 3, b.z + 2,
+              shadeHex(col, 0.95 + 0.05 * Math.cos(ry_)),
+              '#231d16'
+            );
+          } else if (b.t === 'c') {
+            this.drawTriW(b.x - 2, by, b.z - 2, b.x + 2, by, b.z - 2, b.x, by + 2.2, b.z, shadeHex(col, 0.95), '#231d16');
+            this.drawTriW(b.x + 2, by, b.z - 2, b.x + 2, by, b.z + 2, b.x, by + 2.2, b.z, shadeHex(col, 0.85), '#231d16');
+            this.drawTriW(b.x + 2, by, b.z + 2, b.x - 2, by, b.z + 2, b.x, by + 2.2, b.z, shadeHex(col, 1.0), '#231d16');
+            this.drawTriW(b.x - 2, by, b.z + 2, b.x - 2, by, b.z - 2, b.x, by + 2.2, b.z, shadeHex(col, 0.78), '#231d16');
+          } else {
+            this.drawBox3D(b.x, by + 0.15, b.z, 2, 0.16, 2, 0, col, '#231d16');
+          }
+          break;
+        }
+        case 4: {
+          const c = st.chests[it.idx];
+          const cy_ = c.y ?? heightAt(c.x, c.z);
+          this.drawBox3D(c.x, cy_ + 0.45, c.z, 0.7, 0.45, 0.5, 0, c.open ? 0x6de8ff : 0xffc830, '#4a2b00');
+          if (!c.open) {
+            this.drawLineW(c.x, cy_ + 0.9, c.z, c.x, cy_ + 7.5, c.z, 'rgba(255,220,75,0.45)', 3);
+          }
+          break;
+        }
+        case 5: {
+          const l = st.loot[it.idx];
+          const ly = (l.y ?? heightAt(l.x, l.z)) + 0.75 + Math.sin(st.T * 3 + l.x) * 0.14;
+          const colHex = l.t < 5 ? parseInt((RAR_COLS[l.rarity || 0] || '#aeb4bf').slice(1), 16) : l.t === 5 ? 0xf5f5f5 : 0x40d8ff;
+          this.drawBox3D(l.x, ly, l.z, 0.42, 0.24, 0.24, st.T * 1.5, colHex, '#111');
+          this.drawLineW(l.x, ly - 0.6, l.z, l.x, ly + 4.5, l.z, hexCss(colHex) + '55', 2);
+          break;
+        }
+        case 6: {
+          const v = st.vehicles[it.idx];
+          const vy = v.y ?? heightAt(v.x, v.z);
+          const vCol = v.k === 'sport' ? 0xd62828 : v.k === 'hyper' ? 0xf2b705 : v.k === 'hover' ? 0x4b86c4 : 0x555b66;
+          this.drawBox3D(v.x, vy + 0.8, v.z, 1.05, 0.65, 1.9, v.yaw, vCol, '#111');
+          this.drawBox3D(v.x, vy + 1.55, v.z, 0.9, 0.4, 1.05, v.yaw, 0x89cff0, '#111');
+          break;
+        }
+        case 7: {
+          const b = st.bots[it.idx];
+          const by = b.y ?? heightAt(b.x, b.z);
+          const skinHex = b.boss ? 0xff2a2a : !b.team ? 0x3ddc84 : 0xe84855;
+          this.drawChar3D(b.x, by, b.z, b.yaw, skinHex, 0x252c44, 0, b.air === 1, b.fl || 0, st.T * 5, Boolean(b.boss));
+          break;
+        }
+        case 8: {
+          const m = st.minis[it.idx];
+          const my = m.y ?? heightAt(m.x, m.z);
+          this.drawBox3D(m.x, my + 0.55, m.z, 0.35, 0.55, 0.35, st.T * 2, m.snow ? 0xffffff : 0xc77d3b, '#111');
+          break;
+        }
+        case 9: {
+          const sn = st.snowman!;
+          const sny = sn.y ?? heightAt(sn.x, sn.z);
+          this.drawBox3D(sn.x, sny + 1.8, sn.z, 1.8, 1.8, 1.8, 0, 0xf6fbff, '#b8cde0');
+          this.drawBox3D(sn.x, sny + 4.4, sn.z, 1.25, 1.25, 1.25, 0, 0xffffff, '#b8cde0');
+          this.drawBox3D(sn.x, sny + 6.3, sn.z, 0.9, 0.9, 0.9, 0, 0xffffff, '#b8cde0');
+          break;
+        }
+        case 10: {
+          const rp = st.remotes[it.idx];
+          const ryp = rp.y ?? heightAt(rp.x, rp.z);
+          this.drawChar3D(
+            rp.x,
+            ryp,
+            rp.z,
+            rp.yaw,
+            rp.skinColor ?? (rp.ally ? 0x5cff8a : 0xff4757),
+            0x202944,
+            rp.cr || 0,
+            Boolean(rp.gl),
+            rp.fl || 0,
+            st.T * 5
+          );
+          break;
+        }
+        case 11: {
+          const d = st.drops[it.idx];
+          const dy = d.y ?? heightAt(d.x, d.z);
+          const dc = d.kind === 's' ? 0x3fe0ff : 0xffd23f;
+          this.drawBox3D(d.x, dy + 0.65, d.z, 0.8, 0.65, 0.8, 0, dc, '#222');
+          this.drawLineW(d.x, dy + 1.3, d.z, d.x, dy + 40, d.z, hexCss(dc) + '88', 4);
+          break;
+        }
+        case 12: {
+          const hm = st.hammer!;
+          const hy_ = hm.y ?? heightAt(hm.x, hm.z);
+          this.drawBox3D(hm.x, hy_ + 1.4, hm.z, 0.6, 0.45, 0.8, st.T * 2, 0x7cd0ff, '#fff');
+          this.drawLineW(hm.x, hy_ + 1.4, hm.z, hm.x, hy_ + 36, hm.z, 'rgba(124,208,255,0.65)', 5);
+          break;
+        }
+        case 13: {
+          const p = st.pings[it.idx];
+          const py = p.y ?? heightAt(p.x, p.z);
+          this.drawLineW(p.x, py, p.z, p.x, py + 26, p.z, p.kind === 'enemy' ? 'rgba(255,77,77,0.75)' : 'rgba(92,230,255,0.75)', 4);
+          break;
+        }
+        case 14: {
+          this.drawChar3D(
+            player.x,
+            player.y + (player.eb || 0),
+            player.z,
+            player.yaw,
+            player.skinColor,
+            player.pantsColor ?? 0x253050,
+            player.cr,
+            player.gliding,
+            player.fl,
+            player.ph || 0,
+            false,
+            Boolean(player.down)
+          );
+          break;
+        }
+        case 15: {
+          const by = st.bus.y ?? 135;
+          const byaw = Math.atan2(st.bus.dx, st.bus.dz);
+          this.drawBox3D(st.bus.x, by, st.bus.z, 2.2, 1.8, 5.2, byaw, 0x2fc4ee, '#10244a');
+          this.drawBox3D(st.bus.x, by + 6.5, st.bus.z, 3.6, 3.2, 3.6, byaw, 0xffd23f, '#443000');
+          break;
+        }
+        case 16: {
+          const bp = st.buildPreview!;
+          const by = bp.y ?? heightAt(bp.x, bp.z);
+          const col = bp.canAfford ? 0x6fe8ff : 0xff5a5a;
+          if (bp.type === 0) {
+            this.drawBox3D(bp.x, by + 1.5, bp.z, 2, 1.5, 0.25, bp.ry, col, '#ffffff', 0.45);
+          } else {
+            this.drawBox3D(bp.x, by + 0.3, bp.z, 2, 0.2, 2, bp.ry, col, '#ffffff', 0.45);
+          }
+          break;
+        }
+      }
+    }
+
+    // 4. Nearby Storm Cylinder Curtains
+    const distFromCenter = Math.hypot(camX, camZ);
+    if (Math.abs(distFromCenter - st.stormR) < 130 || distFromCenter > st.stormR) {
+      const angCenter = Math.atan2(camZ, camX);
+      const segs = 16;
+      const stepA = (Math.PI * 2) / 36;
+      for (let i = -segs / 2; i < segs / 2; i++) {
+        const a0 = angCenter + i * stepA;
+        const a1 = a0 + stepA;
+        const x0 = Math.cos(a0) * st.stormR;
+        const z0 = Math.sin(a0) * st.stormR;
+        const x1 = Math.cos(a1) * st.stormR;
+        const z1 = Math.sin(a1) * st.stormR;
+        this.drawQuadW(x0, -2, z0, x1, -2, z1, x1, 95, z1, x0, 95, z0, 'rgba(155,60,255,0.22)', 'rgba(210,122,255,0.35)', 1);
+      }
+    }
+
+    // 5. 3D Bullet Tracers
+    for (let i = 0; i < st.tracers.length; i++) {
+      const tr = st.tracers[i];
+      if (tr.ttl <= 0) continue;
+      this.drawLineW(tr.ax, tr.ay ?? 2, tr.az, tr.bx, tr.by ?? 2, tr.bz, tr.col, 2.5);
+    }
+
+    // 6. First-person weapon overlay if FP active
+    if (player.fp && !player.bus && !player.spec && !st.buildMode) {
+      const kick = (player.kick || 0) * 18;
+      ctx.save();
+      ctx.translate(w * 0.72 + kick * 0.4, h * 0.84 + kick);
+      ctx.fillStyle = player.tool === 0 ? '#8c6239' : '#2c3240';
+      ctx.strokeStyle = '#0c111d';
+      ctx.lineWidth = 3;
+      ctx.fillRect(-16, -24, 38, 120);
+      ctx.strokeRect(-16, -24, 38, 120);
+      if (player.fl > 0) {
+        ctx.fillStyle = '#ffee66';
+        ctx.beginPath();
+        ctx.arc(3, -34, 24, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Watermark badge
+    ctx.fillStyle = 'rgba(8,14,32,0.72)';
+    ctx.fillRect(w - 138, h - 28, 128, 20);
+    ctx.fillStyle = '#ffe14a';
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('3D SIN WEBGL', w - 74, h - 14);
+
+    ctx.restore();
+  }
+
+  private renderMatch2D(st: Canvas2DMatchState) {
     const ctx = this.ctx;
     const w = this.width;
     const h = this.height;
@@ -462,11 +1380,10 @@ export class Canvas2DFallback {
     }
 
     // Ground loot
-    const rarCols = ['#aeb4bf', '#42d65b', '#45a7ff', '#bd65ff', '#ff9d32', '#55e8e8', '#ffe34a'];
     for (const l of st.loot) {
       if (l.taken) continue;
       if (Math.abs(l.x - player.x) > 95 || Math.abs(l.z - player.z) > 95) continue;
-      ctx.fillStyle = l.t < 5 ? rarCols[l.rarity || 0] : l.t === 5 ? '#f5f5f5' : '#40d8ff';
+      ctx.fillStyle = l.t < 5 ? RAR_COLS[l.rarity || 0] : l.t === 5 ? '#f5f5f5' : '#40d8ff';
       ctx.beginPath();
       ctx.arc(l.x, l.z, 0.55, 0, Math.PI * 2);
       ctx.fill();
@@ -587,7 +1504,6 @@ export class Canvas2DFallback {
       ctx.translate(player.x, player.z);
       ctx.rotate(-player.yaw);
 
-      // Sight cone
       const sightGrad = ctx.createLinearGradient(0, 0, 0, -28);
       sightGrad.addColorStop(0, 'rgba(255,255,255,0.22)');
       sightGrad.addColorStop(1, 'rgba(255,255,255,0)');
@@ -599,13 +1515,11 @@ export class Canvas2DFallback {
       ctx.closePath();
       ctx.fill();
 
-      // Glider canopy if gliding
       if (player.gliding) {
         ctx.fillStyle = 'rgba(111,232,255,0.65)';
         ctx.fillRect(-2.1, -0.7, 4.2, 1.4);
       }
 
-      // Player body
       ctx.fillStyle = hexCss(player.skinColor);
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 0.28;
@@ -614,7 +1528,6 @@ export class Canvas2DFallback {
       ctx.fill();
       ctx.stroke();
 
-      // Aim / weapon barrel
       ctx.fillStyle = '#111';
       ctx.fillRect(0.28, -1.4, 0.25, 1.1);
       if (player.fl > 0) {
@@ -633,7 +1546,6 @@ export class Canvas2DFallback {
     ctx.arc(0, 0, st.stormR, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Purple storm overlay outside safe zone
     ctx.fillStyle = 'rgba(110, 20, 190, 0.34)';
     ctx.beginPath();
     ctx.rect(-1200, -1200, 2400, 2400);
@@ -642,7 +1554,6 @@ export class Canvas2DFallback {
 
     ctx.restore();
 
-    // Subtle Canvas 2D indicator watermark
     ctx.fillStyle = 'rgba(8,14,32,0.72)';
     ctx.fillRect(w - 132, h - 28, 122, 20);
     ctx.fillStyle = '#a7d8ff';

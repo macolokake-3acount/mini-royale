@@ -45,7 +45,7 @@ canvas{display:block}
 .card.ow{opacity:.75}
 #pn.lock{top:0;left:0;bottom:0;right:auto;width:min(620px,62vw);border-radius:0;padding:84px 28px 120px 84px;background:linear-gradient(90deg,#0a2a9af5 0%,#1747d6e6 80%,#1747d600)}
 .rail{position:absolute;left:18px;top:96px;display:flex;flex-direction:column;gap:8px}.rail b{width:42px;height:42px;display:flex;align-items:center;justify-content:center;background:#0b2a96;border-radius:8px;cursor:pointer;font-size:20px;font-style:normal}.rail b.on{background:#ffe91f}
-.lk small{opacity:.8}.lg{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0 20px}
+.lk small{opacity:.8}.lk-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:2px}.lock-ver{display:inline-block;background:#ffe14a;color:#1b1152;font:900 11px/1 system-ui,sans-serif;padding:4px 9px;border-radius:7px;letter-spacing:.5px;box-shadow:0 2px 6px #0006;white-space:nowrap}.lg{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0 20px}
 .tl{position:relative;aspect-ratio:1;background:linear-gradient(160deg,#3b6cf0,#1a3ec0);border:3px solid transparent;border-radius:6px;cursor:pointer;overflow:hidden}.tl img{width:100%;height:100%;object-fit:contain}.tl.sel{border-color:#ffe91f}.tl i{position:absolute;right:4px;top:4px;background:#ffe91f;color:#111;font:900 11px system-ui;padding:1px 6px;border-radius:3px;font-style:normal}
 #lkn{position:fixed;right:9%;bottom:16%;z-index:2;display:none;text-shadow:0 1px 3px #000;pointer-events:none;font-size:22px}
 #bossbar{position:fixed;top:18px;left:50%;transform:translateX(-50%);width:min(520px,62vw);z-index:6;pointer-events:none;color:#fff;text-shadow:0 1px 3px #000}
@@ -101,7 +101,7 @@ body.ingame .sl.on{border-color:#fff;box-shadow:0 0 0 2px #ffe14a,0 0 12px #ffe1
 .sl b{position:absolute;left:5px;top:2px;font-weight:400;font-size:13px}.sl span{position:absolute;left:0;right:0;top:22px;text-align:center;font-size:13px}.sl em{position:absolute;right:5px;bottom:3px;font-style:normal;font-size:13px}
 body.ingame #br{bottom:96px;right:16px;font-size:14px}
 body.ingame #cx{font-size:14px}
-.xh{display:block;width:26px;height:26px;background:linear-gradient(#fff,#fff) 50% 0/2px 8px no-repeat,linear-gradient(#fff,#fff) 50% 100%/2px 8px no-repeat,linear-gradient(#fff,#fff) 0 50%/8px 2px no-repeat,linear-gradient(#fff,#fff) 100% 50%/8px 2px no-repeat,radial-gradient(#fff 0 1.5px,transparent 2px);filter:drop-shadow(0 0 1px #000)}
+.xh{display:block;width:26px;height:26px;background:linear-gradient(#fff,#fff) 50% 0/2px 8px no-repeat,linear-gradient(#fff,#fff) 50% 100%/2px 8px no-repeat,linear-gradient(#fff,#fff) 0 50%/8px 2px no-repeat,linear-gradient(#fff,#fff) 100% 50%/8px 2px no-repeat,radial-gradient(#fff 0 1.5px,transparent 2px);filter:drop-shadow(0 0 1px #000);transform:scale(var(--xh-s,1));transition:transform 45ms ease-out}
 .pp{position:absolute;top:40px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#0b1430c0;padding:5px 12px;border-radius:7px}
 #kf{left:14px;top:46%;font-size:14px;display:none}#kf div{margin:3px 0;background:#0007;padding:3px 9px;border-radius:5px;animation:kfi .25s ease-out}#kf .r,#elim b{color:#ff4a4a;font-weight:400}body.ingame #kf{display:block}
 @keyframes kfi{from{transform:translateX(-20px);opacity:0}}

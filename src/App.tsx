@@ -233,6 +233,20 @@ export default function App() {
               Mando Estándar (A abajo / B der.)
             </button>
           </div>
+          <span className="gfx-lbl" style={{ marginTop: 8, display: 'block' }}>
+            Modo visual (navegadores limitados / Switch)
+          </span>
+          <div className="gfx-tabs">
+            <button type="button" data-rmode="auto">
+              Auto
+            </button>
+            <button type="button" data-rmode="c3d">
+              3D Ligero
+            </button>
+            <button type="button" data-rmode="c2d">
+              2D Aéreo
+            </button>
+          </div>
         </div>
         <div className="help-cols">
           <div>
@@ -485,6 +499,20 @@ export default function App() {
             </button>
           </div>
         </div>
+        <div className="gfx-box">
+          <span className="gfx-lbl">Motor 3D/2D</span>
+          <div className="gfx-tabs">
+            <button type="button" data-rmode="auto">
+              Auto
+            </button>
+            <button type="button" data-rmode="c3d">
+              3D Ligero
+            </button>
+            <button type="button" data-rmode="c2d">
+              2D Aéreo
+            </button>
+          </div>
+        </div>
       </div>
       <div id="ps">
         <h3>MENÚ · PAUSA</h3>
@@ -525,6 +553,20 @@ export default function App() {
             </button>
             <button type="button" data-gfx="perf">
               Bajo
+            </button>
+          </div>
+        </div>
+        <div className="gfx-box">
+          <span className="gfx-lbl">Motor 3D/2D</span>
+          <div className="gfx-tabs">
+            <button type="button" data-rmode="auto">
+              Auto
+            </button>
+            <button type="button" data-rmode="c3d">
+              3D Ligero
+            </button>
+            <button type="button" data-rmode="c2d">
+              2D Aéreo
             </button>
           </div>
         </div>
