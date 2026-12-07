@@ -103,17 +103,33 @@ export interface Canvas2DMatchState {
   pings: Array<{ x: number; y?: number; z: number; kind: 'loc' | 'enemy' }>;
   tracers: Array<{ ax: number; ay?: number; az: number; bx: number; by?: number; bz: number; ttl: number; col: string }>;
   bus: { x: number; y?: number; z: number; dx: number; dz: number; done: number };
+  triad?: Canvas2DTriadState;
+}
+
+export interface Canvas2DTriadState {
+  active: boolean;
+  bases: Array<{ cx: number; cz: number; fx: number; fz: number; rx: number; rz: number; color: number }>;
+  covers: Array<{ x: number; y: number; z: number; hx: number; hy: number; hz: number; col: number }>;
+  ramps: Array<{ x: number; y: number; z: number; dx: number; dz: number; len: number; w: number; h: number; col: number }>;
+  pads: Array<{ x: number; y: number; z: number }>;
+  countdown: number;
 }
 
 function hexCss(n: number): string {
   return '#' + (n >>> 0).toString(16).padStart(6, '0').slice(-6);
 }
 
-function shadeHex(n: number, mul: number): string {
-  const r = Math.min(255, Math.max(0, Math.round(((n >> 16) & 255) * mul)));
-  const g = Math.min(255, Math.max(0, Math.round(((n >> 8) & 255) * mul)));
-  const b = Math.min(255, Math.max(0, Math.round((n & 255) * mul)));
-  return `rgb(${r},${g},${b})`;
+function shadeHex(n: number, mul: number, fogR = 194, fogG = 227, fogB = 251, fogAmt = 0): string {
+  let r = Math.min(255, Math.max(0, ((n >> 16) & 255) * mul));
+  let g = Math.min(255, Math.max(0, ((n >> 8) & 255) * mul));
+  let b = Math.min(255, Math.max(0, (n & 255) * mul));
+  if (fogAmt > 0.005) {
+    const inv = 1 - fogAmt;
+    r = r * inv + fogR * fogAmt;
+    g = g * inv + fogG * fogAmt;
+    b = b * inv + fogB * fogAmt;
+  }
+  return `rgb(${r | 0},${g | 0},${b | 0})`;
 }
 
 export function detectWebGLSupport(): boolean {
@@ -271,12 +287,18 @@ export class Canvas2DFallback {
   private _outX = new Float64Array(12);
   private _outY = new Float64Array(12);
   private _outZ = new Float64Array(12);
+  private _projX = new Float64Array(12);
+  private _projY = new Float64Array(12);
   private _tGridX = new Float32Array(225);
   private _tGridY = new Float32Array(225);
   private _tGridZ = new Float32Array(225);
   private _tGridH = new Float32Array(225);
   private _tQuads: TerrainQuad[] = [];
   private _items: DrawItem3D[] = [];
+  private _fogR = 194;
+  private _fogG = 227;
+  private _fogB = 251;
+  private _fogFar = 112;
 
   constructor() {
     this.domElement = document.createElement('canvas');
@@ -391,19 +413,24 @@ export class Canvas2DFallback {
     let minY = 1e9;
     let maxY = -1e9;
 
-    ctx.beginPath();
     for (let i = 0; i < count; i++) {
       const z = this._inZ[i];
       const sx = hw + (this._inX[i] / z) * f;
       const sy = hh - (this._inY[i] / z) * f;
+      this._projX[i] = sx;
+      this._projY[i] = sy;
       if (sx < minX) minX = sx;
       if (sx > maxX) maxX = sx;
       if (sy < minY) minY = sy;
       if (sy > maxY) maxY = sy;
-      if (i === 0) ctx.moveTo(sx, sy);
-      else ctx.lineTo(sx, sy);
     }
-    if (maxX < -40 || minX > this.width + 40 || maxY < -40 || minY > this.height + 40) return;
+    if (maxX < -30 || minX > this.width + 30 || maxY < -30 || minY > this.height + 30) return;
+
+    ctx.beginPath();
+    ctx.moveTo(this._projX[0], this._projY[0]);
+    for (let i = 1; i < count; i++) {
+      ctx.lineTo(this._projX[i], this._projY[i]);
+    }
     ctx.closePath();
     ctx.fillStyle = fill;
     ctx.fill();
@@ -507,6 +534,8 @@ export class Canvas2DFallback {
     const dxCam = this.cam3.x - x;
     const dyCam = this.cam3.y - y;
     const dzCam = this.cam3.z - z;
+    const camDist = Math.hypot(dxCam, dyCam, dzCam);
+    const fogAmt = Math.max(0, Math.min(0.65, (camDist - 42) / Math.max(20, this._fogFar - 42)));
 
     if (alpha < 1) {
       this.ctx.save();
@@ -521,7 +550,7 @@ export class Canvas2DFallback {
         x + rx + fx, y0, z + rz + fz,
         x + rx + fx, y1, z + rz + fz,
         x + rx - fx, y1, z + rz - fz,
-        shadeHex(colHex, 0.78),
+        shadeHex(colHex, 0.78, this._fogR, this._fogG, this._fogB, fogAmt),
         stroke
       );
     } else if (sideDotR < -hx) {
@@ -530,7 +559,7 @@ export class Canvas2DFallback {
         x - rx - fx, y0, z - rz - fz,
         x - rx - fx, y1, z - rz - fz,
         x - rx + fx, y1, z - rz + fz,
-        shadeHex(colHex, 0.72),
+        shadeHex(colHex, 0.7, this._fogR, this._fogG, this._fogB, fogAmt),
         stroke
       );
     }
@@ -542,7 +571,7 @@ export class Canvas2DFallback {
         x + rx + fx, y0, z + rz + fz,
         x + rx + fx, y1, z + rz + fz,
         x - rx + fx, y1, z - rz + fz,
-        shadeHex(colHex, 0.9),
+        shadeHex(colHex, 0.92, this._fogR, this._fogG, this._fogB, fogAmt),
         stroke
       );
     } else if (sideDotF < -hz) {
@@ -551,7 +580,7 @@ export class Canvas2DFallback {
         x - rx - fx, y0, z - rz - fz,
         x - rx - fx, y1, z - rz - fz,
         x + rx - fx, y1, z + rz - fz,
-        shadeHex(colHex, 0.84),
+        shadeHex(colHex, 0.85, this._fogR, this._fogG, this._fogB, fogAmt),
         stroke
       );
     }
@@ -563,7 +592,7 @@ export class Canvas2DFallback {
         x + rx - fx, y1, z + rz - fz,
         x + rx + fx, y1, z + rz + fz,
         x - rx + fx, y1, z - rz + fz,
-        shadeHex(colHex, 1.06),
+        shadeHex(colHex, 1.07, this._fogR, this._fogG, this._fogB, fogAmt),
         stroke
       );
     } else if (dyCam < -hy) {
@@ -572,7 +601,7 @@ export class Canvas2DFallback {
         x + rx - fx, y0, z + rz - fz,
         x + rx + fx, y0, z + rz + fz,
         x - rx + fx, y0, z - rz + fz,
-        shadeHex(colHex, 0.55),
+        shadeHex(colHex, 0.55, this._fogR, this._fogG, this._fogB, fogAmt),
         stroke
       );
     }
@@ -580,6 +609,19 @@ export class Canvas2DFallback {
     if (alpha < 1) {
       this.ctx.restore();
     }
+  }
+
+  private drawGroundShadow(wx: number, wy: number, wz: number, radW: number) {
+    const p = this.toCam(wx, wy + 0.04, wz);
+    if (p[2] < 0.6 || p[2] > 60) return;
+    const sx = this.width * 0.5 + (p[0] / p[2]) * this.cam3.focal;
+    const sy = this.height * 0.5 - (p[1] / p[2]) * this.cam3.focal;
+    const r = (radW / p[2]) * this.cam3.focal;
+    if (r < 2 || sx < -r || sx > this.width + r || sy < -r || sy > this.height + r) return;
+    this.ctx.fillStyle = 'rgba(0,0,0,0.24)';
+    this.ctx.beginPath();
+    this.ctx.ellipse(sx, sy, r, r * 0.42, 0, 0, Math.PI * 2);
+    this.ctx.fill();
   }
 
   private drawChar3D(
@@ -601,6 +643,8 @@ export class Canvas2DFallback {
     const stride = Math.sin(walkPhase) * 0.22;
     const ctx = this.ctx;
 
+    this.drawGroundShadow(x, y, z, 0.65 * sc);
+
     if (isDown) {
       this.drawBox3D(x, y + 0.35, z, 0.45 * sc, 0.3 * sc, 0.75 * sc, yaw, skinHex, 'rgba(0,0,0,0.35)');
       return;
@@ -608,34 +652,41 @@ export class Canvas2DFallback {
 
     // Glider canopy
     if (gliding) {
-      this.drawBox3D(x, y + 2.8 * sc, z, 1.8, 0.14, 0.8, yaw, 0x3fe0ff, '#ffffff');
+      this.drawBox3D(x, y + 2.8 * sc, z, 1.85, 0.14, 0.85, yaw, 0x3fe0ff, '#ffffff');
+      this.drawBox3D(x, y + 2.86 * sc, z, 0.75, 0.08, 0.9, yaw, 0xffd23f);
       this.drawLineW(x, y + 1.5, z, x - 1.3, y + 2.75, z, 'rgba(255,255,255,0.65)', 1.5);
       this.drawLineW(x, y + 1.5, z, x + 1.3, y + 2.75, z, 'rgba(255,255,255,0.65)', 1.5);
     }
 
-    // Legs
     const cy = Math.cos(yaw);
     const sy = Math.sin(yaw);
     const legH = 0.38 * hScale * sc;
     this.drawBox3D(x - cy * 0.16 * sc + sy * stride, y + legH, z + sy * 0.16 * sc + cy * stride, 0.13 * sc, legH, 0.14 * sc, yaw, pantsHex);
     this.drawBox3D(x + cy * 0.16 * sc - sy * stride, y + legH, z - sy * 0.16 * sc - cy * stride, 0.13 * sc, legH, 0.14 * sc, yaw, pantsHex);
 
-    // Torso
+    // Torso & Tactical Backpack
     const torsoY = y + (0.76 + 0.36) * hScale * sc;
     this.drawBox3D(x, torsoY, z, 0.32 * sc, 0.38 * hScale * sc, 0.19 * sc, yaw, skinHex, 'rgba(0,0,0,0.28)');
+    this.drawBox3D(x + sy * 0.24 * sc, torsoY + 0.04 * sc, z + cy * 0.24 * sc, 0.2 * sc, 0.24 * hScale * sc, 0.1 * sc, yaw, 0x26314c, 'rgba(0,0,0,0.2)');
 
-    // Head
+    // Arms
+    this.drawBox3D(x - cy * 0.41 * sc - sy * stride * 0.7, torsoY + 0.02, z + sy * 0.41 * sc - cy * stride * 0.7, 0.09 * sc, 0.31 * hScale * sc, 0.1 * sc, yaw, skinHex);
+    this.drawBox3D(x + cy * 0.41 * sc + sy * stride * 0.7, torsoY + 0.02, z - sy * 0.41 * sc + cy * stride * 0.7, 0.09 * sc, 0.31 * hScale * sc, 0.1 * sc, yaw, skinHex);
+
+    // Head + Visor/Eyes
     const headY = y + (1.52 + 0.25) * hScale * sc;
-    this.drawBox3D(x, headY, z, 0.24 * sc, 0.24 * sc, 0.24 * sc, yaw, 0xf2c9a0, 'rgba(0,0,0,0.25)');
+    this.drawBox3D(x, headY, z, 0.24 * sc, 0.24 * sc, 0.24 * sc, yaw, 0xf2c9a0, 'rgba(0,0,0,0.22)');
+    this.drawBox3D(x - sy * 0.22 * sc, headY + 0.02 * sc, z - cy * 0.22 * sc, 0.16 * sc, 0.06 * sc, 0.05 * sc, yaw, 0x1a2238);
     if (isBoss) {
       this.drawBox3D(x, headY + 0.32 * sc, z, 0.2 * sc, 0.12 * sc, 0.2 * sc, yaw, 0xffd23f);
     }
 
-    // Gun forward
+    // Weapon silhouette forward
     const gx = x - sy * 0.55 * sc + cy * 0.28 * sc;
     const gy = y + 1.18 * hScale * sc;
     const gz = z - cy * 0.55 * sc - sy * 0.28 * sc;
-    this.drawBox3D(gx, gy, gz, 0.08 * sc, 0.09 * sc, 0.35 * sc, yaw, 0x2a2e38);
+    this.drawBox3D(gx, gy, gz, 0.075 * sc, 0.085 * sc, 0.36 * sc, yaw, 0x2a2e38, '#0c1018');
+    this.drawBox3D(gx - sy * 0.12 * sc, gy - 0.08 * sc, gz - cy * 0.12 * sc, 0.05 * sc, 0.1 * sc, 0.12 * sc, yaw, 0x1a1e26);
 
     // Muzzle flash
     if (fl > 0) {
@@ -645,14 +696,14 @@ export class Canvas2DFallback {
       if (p[2] > 0.4) {
         const sx = this.width * 0.5 + (p[0] / p[2]) * this.cam3.focal;
         const syS = this.height * 0.5 - (p[1] / p[2]) * this.cam3.focal;
-        const rad = Math.max(4, Math.min(28, (0.45 / p[2]) * this.cam3.focal));
-        ctx.fillStyle = '#fff49c';
+        const rad = Math.max(5, Math.min(30, (0.48 / p[2]) * this.cam3.focal));
+        ctx.fillStyle = 'rgba(255,140,30,0.55)';
+        ctx.beginPath();
+        ctx.arc(sx, syS, rad * 1.9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff8b8';
         ctx.beginPath();
         ctx.arc(sx, syS, rad, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = 'rgba(255,155,40,0.65)';
-        ctx.beginPath();
-        ctx.arc(sx, syS, rad * 1.65, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -834,22 +885,28 @@ export class Canvas2DFallback {
 
     this.cam3 = { x: camX, y: camY, z: camZ, rx, ry, rz, ux, uy, uz, fx, fy, fz, focal };
 
+    const isTriad = Boolean(st.triad?.active);
+    this._fogR = isTriad ? 22 : 194;
+    this._fogG = isTriad ? 46 : 227;
+    this._fogB = isTriad ? 108 : 251;
+    this._fogFar = isTriad ? 135 : 112;
+
     ctx.save();
     ctx.setTransform(this.pr, 0, 0, this.pr, 0, 0);
 
-    // 1. Sky + horizon + ocean backdrop
+    // 1. Sky + horizon + ocean/coliseum backdrop
     const horizY = Math.max(-h * 0.6, Math.min(h * 1.6, h * 0.5 + (sp / Math.max(0.25, cp)) * focal));
     const skyG = ctx.createLinearGradient(0, 0, 0, Math.max(40, horizY));
-    skyG.addColorStop(0, st.skyTop || '#1650c4');
-    skyG.addColorStop(0.55, st.skyMid || '#3d98ee');
-    skyG.addColorStop(1, st.skyHoriz || '#c2e3fb');
+    skyG.addColorStop(0, isTriad ? '#09153a' : st.skyTop || '#1650c4');
+    skyG.addColorStop(0.55, isTriad ? '#14337a' : st.skyMid || '#3d98ee');
+    skyG.addColorStop(1, isTriad ? '#2458b8' : st.skyHoriz || '#c2e3fb');
     ctx.fillStyle = skyG;
     ctx.fillRect(0, 0, w, h);
 
     if (horizY < h) {
       const seaG = ctx.createLinearGradient(0, Math.max(0, horizY), 0, h);
-      seaG.addColorStop(0, '#2a7bb3');
-      seaG.addColorStop(1, '#14446b');
+      seaG.addColorStop(0, isTriad ? '#121b38' : '#2a7bb3');
+      seaG.addColorStop(1, isTriad ? '#090e22' : '#14446b');
       ctx.fillStyle = seaG;
       ctx.fillRect(0, Math.max(0, horizY), w, h - Math.max(0, horizY));
     }
@@ -861,14 +918,14 @@ export class Canvas2DFallback {
       const sunCy = ux * 0.45 + uy * 0.85 + uz * 0.26;
       const sx = w * 0.5 + (sunCx / sunDot) * focal;
       const syS = h * 0.5 - (sunCy / sunDot) * focal;
-      ctx.fillStyle = 'rgba(255,245,195,0.88)';
+      ctx.fillStyle = isTriad ? 'rgba(130,225,255,0.65)' : 'rgba(255,245,195,0.88)';
       ctx.beginPath();
       ctx.arc(sx, syS, 28, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 2. Local 3D Terrain Grid
-    const STEP = player.bus ? 24 : 13;
+    // 2. Local 3D Terrain Grid (or Coliseum Grid for Arena Tríada)
+    const STEP = isTriad ? 10 : player.bus ? 24 : 13;
     const GRID = 15; // 15x15 vertices => 14x14 = 196 quads
     const HALF = 7;
     const gx0 = Math.floor(camX / STEP) * STEP;
@@ -882,7 +939,7 @@ export class Canvas2DFallback {
       for (let ix = 0; ix < GRID; ix++) {
         const wx = gx0 + (ix - HALF) * STEP;
         const k = iz * GRID + ix;
-        const wy = Math.max(-0.35, heightAt(wx, wz));
+        const wy = isTriad ? 0 : Math.max(-0.35, heightAt(wx, wz));
         this._tGridX[k] = wx;
         this._tGridY[k] = wy;
         this._tGridZ[k] = wz;
@@ -906,6 +963,24 @@ export class Canvas2DFallback {
         const mz = (az + cz_) * 0.5;
         const dCamZ = (mx - camX) * fx + ((ay + cy_) * 0.5 - camY) * fy + (mz - camZ) * fz;
         if (dCamZ < -STEP * 1.4) continue;
+
+        if (isTriad) {
+          if (Math.abs(mx) > 76 || Math.abs(mz) > 76) continue;
+          const distCenter = Math.hypot(mx, mz);
+          const check = ((Math.floor(mx / STEP) + Math.floor(mz / STEP)) & 1) === 1;
+          const tileHex = distCenter < 18 ? (check ? 0x203b73 : 0x1b3366) : check ? 0x172447 : 0x131d3b;
+          const fogAmt = Math.max(0, Math.min(0.42, (dCamZ - 55) / 80));
+          quads.push({
+            depth: dCamZ,
+            ax, ay, az,
+            bx, by, bz,
+            cx: cx_, cy: cy_, cz: cz_,
+            dx: dx_, dy: dy_, dz: dz_,
+            col: shadeHex(tileHex, 1, this._fogR, this._fogG, this._fogB, fogAmt),
+          });
+          continue;
+        }
+
         const avgH = (this._tGridH[k0] + this._tGridH[k1] + this._tGridH[k2] + this._tGridH[k3]) * 0.25;
         if (avgH <= -0.34 && Math.hypot(mx, mz) > st.mapR + 10) continue;
 
@@ -916,11 +991,12 @@ export class Canvas2DFallback {
         else if (cities.some(([cX, cZ, cR]) => Math.abs(mx - cX) <= cR && Math.abs(mz - cZ) <= cR)) baseHex = 0x9aa0aa;
         else if (avgH > 26) baseHex = 0xeaf2f8;
         else if (avgH > 13.5) baseHex = 0x8f8b80;
-        else if (((ix + iz) & 1) === 1) baseHex = 0x529c36;
+        else if (((Math.floor(mx / STEP) + Math.floor(mz / STEP)) & 1) === 1) baseHex = 0x529c36;
 
-        const slopeShade = 1 + Math.max(-0.2, Math.min(0.2, (ay - cy_) * 0.035));
+        const slopeShade = 1 + Math.max(-0.22, Math.min(0.22, (ay - cy_) * 0.036));
+        const fogAmt = Math.max(0, Math.min(0.62, (dCamZ - 48) / 68));
         const outStorm = Math.hypot(mx, mz) > st.stormR;
-        const col = outStorm ? shadeHex(0x6b3fa0, slopeShade) : shadeHex(baseHex, slopeShade);
+        const col = shadeHex(outStorm ? 0x6b3fa0 : baseHex, slopeShade, this._fogR, this._fogG, this._fogB, fogAmt);
         quads.push({
           depth: dCamZ,
           ax, ay, az,
@@ -932,9 +1008,18 @@ export class Canvas2DFallback {
       }
     }
     quads.sort((a, b) => b.depth - a.depth);
+    const tileStroke = isTriad ? 'rgba(92,225,255,0.22)' : 'rgba(0,0,0,0.05)';
     for (let i = 0; i < quads.length; i++) {
       const q = quads[i];
-      this.drawQuadW(q.ax, q.ay, q.az, q.bx, q.by, q.bz, q.cx, q.cy, q.cz, q.dx, q.dy, q.dz, q.col, 'rgba(0,0,0,0.06)', 0.6);
+      this.drawQuadW(q.ax, q.ay, q.az, q.bx, q.by, q.bz, q.cx, q.cy, q.cz, q.dx, q.dy, q.dz, q.col, tileStroke, isTriad ? 1 : 0.5);
+    }
+
+    if (isTriad && st.triad) {
+      // Coliseum perimeter walls (±75m)
+      this.drawBox3D(0, 7, -75, 75, 7, 0.6, 0, 0x1a284e, '#45c8ff');
+      this.drawBox3D(0, 7, 75, 75, 7, 0.6, 0, 0x1a284e, '#45c8ff');
+      this.drawBox3D(-75, 7, 0, 0.6, 7, 75, 0, 0x1a284e, '#45c8ff');
+      this.drawBox3D(75, 7, 0, 0.6, 7, 75, 0, 0x1a284e, '#45c8ff');
     }
 
     // 3. Collect all 3D world objects & sort back-to-front
@@ -953,64 +1038,87 @@ export class Canvas2DFallback {
       items.push({ depth: cz, kind, idx });
     };
 
-    const buildings = st.buildings || [];
+    const buildings = isTriad ? [] : (st.buildings || []);
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       addObj(0, i, b.x, (b.top + heightAt(b.x, b.z)) * 0.5, b.z, Math.max(b.hx, b.hz) + 4);
     }
-    for (let i = 0; i < st.trees.length; i++) {
-      const t = st.trees[i];
-      if (t[2] <= 0) continue;
-      addObj(1, i, t[0], heightAt(t[0], t[1]) + 2, t[1], 3);
+    if (!isTriad) {
+      for (let i = 0; i < st.trees.length; i++) {
+        const t = st.trees[i];
+        if (t[2] <= 0) continue;
+        addObj(1, i, t[0], heightAt(t[0], t[1]) + 2, t[1], 3);
+      }
+      for (let i = 0; i < st.rocks.length; i++) {
+        const r = st.rocks[i];
+        addObj(2, i, r.x, heightAt(r.x, r.z) + 1, r.z, Math.max(r.hx, r.hz) + 2);
+      }
+      for (let i = 0; i < st.chests.length; i++) {
+        const c = st.chests[i];
+        if (c.open && c.reward?.resolved) continue;
+        addObj(4, i, c.x, c.y ?? heightAt(c.x, c.z), c.z, 2);
+      }
+      for (let i = 0; i < st.loot.length; i++) {
+        const l = st.loot[i];
+        if (l.taken) continue;
+        addObj(5, i, l.x, l.y ?? heightAt(l.x, l.z), l.z, 2);
+      }
+      for (let i = 0; i < st.vehicles.length; i++) {
+        const v = st.vehicles[i];
+        if (v.dead) continue;
+        addObj(6, i, v.x, v.y ?? heightAt(v.x, v.z), v.z, 4);
+      }
+      for (let i = 0; i < st.minis.length; i++) {
+        const m = st.minis[i];
+        if (m.dead) continue;
+        addObj(8, i, m.x, m.y ?? heightAt(m.x, m.z), m.z, 1.5);
+      }
+      if (st.snowman && !st.snowman.dead) {
+        addObj(9, 0, st.snowman.x, st.snowman.y ?? heightAt(st.snowman.x, st.snowman.z), st.snowman.z, 4);
+      }
+      for (let i = 0; i < st.drops.length; i++) {
+        const d = st.drops[i];
+        if (d.taken) continue;
+        addObj(11, i, d.x, d.y ?? heightAt(d.x, d.z), d.z, 4);
+      }
+      if (st.hammer && !st.hammer.taken) {
+        addObj(12, 0, st.hammer.x, st.hammer.y ?? heightAt(st.hammer.x, st.hammer.z), st.hammer.z, 3);
+      }
+      if (!st.bus.done) {
+        addObj(15, 0, st.bus.x, st.bus.y ?? 135, st.bus.z, 12);
+      }
+    } else if (st.triad) {
+      for (let i = 0; i < st.triad.covers.length; i++) {
+        const c = st.triad.covers[i];
+        addObj(17, i, c.x, c.y, c.z, Math.max(c.hx, c.hz) + 4);
+      }
+      for (let i = 0; i < st.triad.ramps.length; i++) {
+        const r = st.triad.ramps[i];
+        addObj(18, i, r.x, r.y + r.h * 0.5, r.z, r.len);
+      }
+      for (let i = 0; i < st.triad.pads.length; i++) {
+        const p = st.triad.pads[i];
+        addObj(19, i, p.x, p.y, p.z, 3);
+      }
+      for (let i = 0; i < st.triad.bases.length; i++) {
+        const b = st.triad.bases[i];
+        addObj(20, i, b.cx, 2.2, b.cz, 10);
+      }
     }
-    for (let i = 0; i < st.rocks.length; i++) {
-      const r = st.rocks[i];
-      addObj(2, i, r.x, heightAt(r.x, r.z) + 1, r.z, Math.max(r.hx, r.hz) + 2);
-    }
+
     for (let i = 0; i < st.builds.length; i++) {
       const b = st.builds[i];
       addObj(3, i, b.x, b.y ?? heightAt(b.x, b.z), b.z, 4);
-    }
-    for (let i = 0; i < st.chests.length; i++) {
-      const c = st.chests[i];
-      if (c.open && c.reward?.resolved) continue;
-      addObj(4, i, c.x, c.y ?? heightAt(c.x, c.z), c.z, 2);
-    }
-    for (let i = 0; i < st.loot.length; i++) {
-      const l = st.loot[i];
-      if (l.taken) continue;
-      addObj(5, i, l.x, l.y ?? heightAt(l.x, l.z), l.z, 2);
-    }
-    for (let i = 0; i < st.vehicles.length; i++) {
-      const v = st.vehicles[i];
-      if (v.dead) continue;
-      addObj(6, i, v.x, v.y ?? heightAt(v.x, v.z), v.z, 4);
     }
     for (let i = 0; i < st.bots.length; i++) {
       const b = st.bots[i];
       if (b.dead || b.air === 2) continue;
       addObj(7, i, b.x, b.y ?? heightAt(b.x, b.z), b.z, 2);
     }
-    for (let i = 0; i < st.minis.length; i++) {
-      const m = st.minis[i];
-      if (m.dead) continue;
-      addObj(8, i, m.x, m.y ?? heightAt(m.x, m.z), m.z, 1.5);
-    }
-    if (st.snowman && !st.snowman.dead) {
-      addObj(9, 0, st.snowman.x, st.snowman.y ?? heightAt(st.snowman.x, st.snowman.z), st.snowman.z, 4);
-    }
     for (let i = 0; i < st.remotes.length; i++) {
       const rp = st.remotes[i];
       if (rp.dead || rp.bus) continue;
       addObj(10, i, rp.x, rp.y ?? heightAt(rp.x, rp.z), rp.z, 2);
-    }
-    for (let i = 0; i < st.drops.length; i++) {
-      const d = st.drops[i];
-      if (d.taken) continue;
-      addObj(11, i, d.x, d.y ?? heightAt(d.x, d.z), d.z, 4);
-    }
-    if (st.hammer && !st.hammer.taken) {
-      addObj(12, 0, st.hammer.x, st.hammer.y ?? heightAt(st.hammer.x, st.hammer.z), st.hammer.z, 3);
     }
     for (let i = 0; i < st.pings.length; i++) {
       const p = st.pings[i];
@@ -1018,9 +1126,6 @@ export class Canvas2DFallback {
     }
     if (!player.fp && !player.bus && !player.spec && !player.driveKind) {
       addObj(14, 0, player.x, player.y + 1, player.z, 2);
-    }
-    if (!st.bus.done) {
-      addObj(15, 0, st.bus.x, st.bus.y ?? 135, st.bus.z, 12);
     }
     if (st.buildMode && st.buildPreview && !player.bus) {
       const bp = st.buildPreview;
@@ -1040,25 +1145,27 @@ export class Canvas2DFallback {
             Math.abs(camX - b.x) < b.hx + 0.5 &&
             Math.abs(camZ - b.z) < b.hz + 0.5 &&
             camY < b.top + 0.5;
-          const wallCol = b.mid ? 0x6a7285 : 0xc8a484;
-          this.drawBox3D(b.x, base + ht * 0.5, b.z, b.hx, ht * 0.5, b.hz, 0, wallCol, 'rgba(0,0,0,0.22)', inside ? 0.25 : 1);
+          const wallCol = b.mid ? 0x6a7285 : 0xd4ae8c;
+          this.drawBox3D(b.x, base + ht * 0.5, b.z, b.hx, ht * 0.5, b.hz, 0, wallCol, 'rgba(0,0,0,0.2)', inside ? 0.25 : 1);
           if (!b.mid && !inside) {
-            const rTop = b.top + 2.2;
-            const x0 = b.x - b.hx * 1.04, x1 = b.x + b.hx * 1.04;
-            const z0 = b.z - b.hz * 1.04, z1 = b.z + b.hz * 1.04;
-            this.drawTriW(x0, b.top, z0, x1, b.top, z0, b.x, rTop, b.z, '#9e4738', 'rgba(0,0,0,0.25)');
-            this.drawTriW(x1, b.top, z0, x1, b.top, z1, b.x, rTop, b.z, '#b55442', 'rgba(0,0,0,0.25)');
-            this.drawTriW(x1, b.top, z1, x0, b.top, z1, b.x, rTop, b.z, '#c75e4a', 'rgba(0,0,0,0.25)');
-            this.drawTriW(x0, b.top, z1, x0, b.top, z0, b.x, rTop, b.z, '#8c3d30', 'rgba(0,0,0,0.25)');
+            const rTop = b.top + 2.4;
+            const x0 = b.x - b.hx * 1.09, x1 = b.x + b.hx * 1.09;
+            const z0 = b.z - b.hz * 1.09, z1 = b.z + b.hz * 1.09;
+            this.drawTriW(x0, b.top, z0, x1, b.top, z0, b.x, rTop, b.z, '#9c4334', 'rgba(0,0,0,0.22)');
+            this.drawTriW(x1, b.top, z0, x1, b.top, z1, b.x, rTop, b.z, '#b55442', 'rgba(0,0,0,0.22)');
+            this.drawTriW(x1, b.top, z1, x0, b.top, z1, b.x, rTop, b.z, '#c75e4a', 'rgba(0,0,0,0.22)');
+            this.drawTriW(x0, b.top, z1, x0, b.top, z0, b.x, rTop, b.z, '#8a392c', 'rgba(0,0,0,0.22)');
+            this.drawBox3D(b.x + b.hx * 0.4, b.top + 1.4, b.z - b.hz * 0.2, 0.35, 0.9, 0.35, 0, 0x6b3a34);
           }
           break;
         }
         case 1: {
           const t = st.trees[it.idx];
           const ty = heightAt(t[0], t[1]);
-          this.drawBox3D(t[0], ty + 1.4, t[1], 0.35, 1.4, 0.35, 0, 0x6b4423);
-          this.drawBox3D(t[0], ty + 3.8, t[1], 1.7, 1.4, 1.7, 0, 0x2d8a34, 'rgba(0,0,0,0.18)');
-          this.drawBox3D(t[0], ty + 5.2, t[1], 1.1, 0.9, 1.1, 0, 0x49ab40);
+          this.drawGroundShadow(t[0], ty, t[1], 1.65);
+          this.drawBox3D(t[0], ty + 1.45, t[1], 0.35, 1.45, 0.35, 0, 0x6b4423);
+          this.drawBox3D(t[0], ty + 3.7, t[1], 1.8, 1.3, 1.8, 0.2, 0x2a8631, 'rgba(0,0,0,0.16)');
+          this.drawBox3D(t[0], ty + 5.15, t[1], 1.2, 0.95, 1.2, 0.5, 0x4db543, 'rgba(0,0,0,0.1)');
           break;
         }
         case 2: {
@@ -1097,6 +1204,7 @@ export class Canvas2DFallback {
         case 4: {
           const c = st.chests[it.idx];
           const cy_ = c.y ?? heightAt(c.x, c.z);
+          this.drawGroundShadow(c.x, cy_, c.z, 0.85);
           this.drawBox3D(c.x, cy_ + 0.45, c.z, 0.7, 0.45, 0.5, 0, c.open ? 0x6de8ff : 0xffc830, '#4a2b00');
           if (!c.open) {
             this.drawLineW(c.x, cy_ + 0.9, c.z, c.x, cy_ + 7.5, c.z, 'rgba(255,220,75,0.45)', 3);
@@ -1105,7 +1213,9 @@ export class Canvas2DFallback {
         }
         case 5: {
           const l = st.loot[it.idx];
-          const ly = (l.y ?? heightAt(l.x, l.z)) + 0.75 + Math.sin(st.T * 3 + l.x) * 0.14;
+          const gy = l.y ?? heightAt(l.x, l.z);
+          const ly = gy + 0.75 + Math.sin(st.T * 3 + l.x) * 0.14;
+          this.drawGroundShadow(l.x, gy, l.z, 0.55);
           const colHex = l.t < 5 ? parseInt((RAR_COLS[l.rarity || 0] || '#aeb4bf').slice(1), 16) : l.t === 5 ? 0xf5f5f5 : 0x40d8ff;
           this.drawBox3D(l.x, ly, l.z, 0.42, 0.24, 0.24, st.T * 1.5, colHex, '#111');
           this.drawLineW(l.x, ly - 0.6, l.z, l.x, ly + 4.5, l.z, hexCss(colHex) + '55', 2);
@@ -1115,8 +1225,16 @@ export class Canvas2DFallback {
           const v = st.vehicles[it.idx];
           const vy = v.y ?? heightAt(v.x, v.z);
           const vCol = v.k === 'sport' ? 0xd62828 : v.k === 'hyper' ? 0xf2b705 : v.k === 'hover' ? 0x4b86c4 : 0x555b66;
-          this.drawBox3D(v.x, vy + 0.8, v.z, 1.05, 0.65, 1.9, v.yaw, vCol, '#111');
-          this.drawBox3D(v.x, vy + 1.55, v.z, 0.9, 0.4, 1.05, v.yaw, 0x89cff0, '#111');
+          this.drawGroundShadow(v.x, vy, v.z, 2.0);
+          const cy = Math.cos(v.yaw), sy = Math.sin(v.yaw);
+          for (const sx of [-1.02, 1.02]) {
+            for (const sz of [-1.25, 1.25]) {
+              this.drawBox3D(v.x + cy * sx + sy * sz, vy + 0.34, v.z - sy * sx + cy * sz, 0.16, 0.34, 0.34, v.yaw, 0x161922);
+            }
+          }
+          this.drawBox3D(v.x, vy + 0.85, v.z, 1.05, 0.45, 1.92, v.yaw, vCol, '#111');
+          this.drawBox3D(v.x, vy + 1.48, v.z - sy * 0.1, 0.86, 0.36, 1.0, v.yaw, 0x89cff0, '#111');
+          this.drawBox3D(v.x + sy * 1.75, vy + 1.4, v.z + cy * 1.75, 0.96, 0.08, 0.2, v.yaw, vCol, '#111');
           break;
         }
         case 7: {
@@ -1213,31 +1331,79 @@ export class Canvas2DFallback {
           }
           break;
         }
+        case 17: {
+          const c = st.triad!.covers[it.idx];
+          this.drawBox3D(c.x, c.y, c.z, c.hx, c.hy, c.hz, 0, c.col, '#64d8ff');
+          break;
+        }
+        case 18: {
+          const r = st.triad!.ramps[it.idx];
+          const rx = -r.dz * r.w;
+          const rz = r.dx * r.w;
+          const ax = r.x - r.dx * r.len * 0.5, az = r.z - r.dz * r.len * 0.5;
+          const bx = r.x + r.dx * r.len * 0.5, bz = r.z + r.dz * r.len * 0.5;
+          this.drawQuadW(
+            ax - rx, r.y, az - rz,
+            ax + rx, r.y, az + rz,
+            bx + rx, r.y + r.h, bz + rz,
+            bx - rx, r.y + r.h, bz - rz,
+            shadeHex(r.col, 1.05),
+            '#6fe8ff',
+            1.4
+          );
+          break;
+        }
+        case 19: {
+          const p = st.triad!.pads[it.idx];
+          this.drawBox3D(p.x, p.y + 0.14, p.z, 1.8, 0.14, 1.8, st.T * 0.8, 0x3ef2ff, '#ffffff');
+          this.drawLineW(p.x, p.y + 0.2, p.z, p.x, p.y + 4.5, p.z, 'rgba(62,242,255,0.55)', 3);
+          break;
+        }
+        case 20: {
+          const b = st.triad!.bases[it.idx];
+          const yaw = Math.atan2(b.fx, b.fz);
+          // Back wall, left wall, right wall, roof, pedestal, and one-way energy barrier
+          this.drawBox3D(b.cx - b.fx * 5, 2.2, b.cz - b.fz * 5, 5.1, 2.2, 0.25, yaw, 0x20356b, '#7ee8ff');
+          this.drawBox3D(b.cx - b.rx * 5, 2.2, b.cz - b.rz * 5, 0.25, 2.2, 5.1, yaw, 0x20356b, '#7ee8ff');
+          this.drawBox3D(b.cx + b.rx * 5, 2.2, b.cz + b.rz * 5, 0.25, 2.2, 5.1, yaw, 0x20356b, '#7ee8ff');
+          this.drawBox3D(b.cx, 4.5, b.cz, 5.1, 0.2, 5.1, yaw, 0x16244f, '#7ee8ff');
+          // Armería pedestal inside base
+          this.drawBox3D(b.cx - b.fx * 2.2, 0.65, b.cz - b.fz * 2.2, 0.85, 0.65, 0.65, yaw, 0xffd23f, '#ffffff');
+          // One-way translucent energy barrier facing arena center
+          const bx = b.cx + b.fx * 5;
+          const bz = b.cz + b.fz * 5;
+          const lockCol = st.triad!.countdown > 0 ? 0xff4a5a : b.color;
+          this.drawBox3D(bx, 2.1, bz, 4.85, 2.1, 0.12, yaw, lockCol, '#ffffff', 0.34);
+          break;
+        }
       }
     }
 
-    // 4. Nearby Storm Cylinder Curtains
-    const distFromCenter = Math.hypot(camX, camZ);
-    if (Math.abs(distFromCenter - st.stormR) < 130 || distFromCenter > st.stormR) {
-      const angCenter = Math.atan2(camZ, camX);
-      const segs = 16;
-      const stepA = (Math.PI * 2) / 36;
-      for (let i = -segs / 2; i < segs / 2; i++) {
-        const a0 = angCenter + i * stepA;
-        const a1 = a0 + stepA;
-        const x0 = Math.cos(a0) * st.stormR;
-        const z0 = Math.sin(a0) * st.stormR;
-        const x1 = Math.cos(a1) * st.stormR;
-        const z1 = Math.sin(a1) * st.stormR;
-        this.drawQuadW(x0, -2, z0, x1, -2, z1, x1, 95, z1, x0, 95, z0, 'rgba(155,60,255,0.22)', 'rgba(210,122,255,0.35)', 1);
+    // 4. Nearby Storm Cylinder Curtains (BR only)
+    if (!isTriad) {
+      const distFromCenter = Math.hypot(camX, camZ);
+      if (Math.abs(distFromCenter - st.stormR) < 130 || distFromCenter > st.stormR) {
+        const angCenter = Math.atan2(camZ, camX);
+        const segs = 16;
+        const stepA = (Math.PI * 2) / 36;
+        for (let i = -segs / 2; i < segs / 2; i++) {
+          const a0 = angCenter + i * stepA;
+          const a1 = a0 + stepA;
+          const x0 = Math.cos(a0) * st.stormR;
+          const z0 = Math.sin(a0) * st.stormR;
+          const x1 = Math.cos(a1) * st.stormR;
+          const z1 = Math.sin(a1) * st.stormR;
+          this.drawQuadW(x0, -2, z0, x1, -2, z1, x1, 95, z1, x0, 95, z0, 'rgba(155,60,255,0.22)', 'rgba(210,122,255,0.35)', 1);
+        }
       }
     }
 
-    // 5. 3D Bullet Tracers
+    // 5. 3D Bullet Tracers (glow core + outer trail)
     for (let i = 0; i < st.tracers.length; i++) {
       const tr = st.tracers[i];
       if (tr.ttl <= 0) continue;
-      this.drawLineW(tr.ax, tr.ay ?? 2, tr.az, tr.bx, tr.by ?? 2, tr.bz, tr.col, 2.5);
+      this.drawLineW(tr.ax, tr.ay ?? 2, tr.az, tr.bx, tr.by ?? 2, tr.bz, tr.col, 3.6);
+      this.drawLineW(tr.ax, tr.ay ?? 2, tr.az, tr.bx, tr.by ?? 2, tr.bz, '#ffffff', 1.4);
     }
 
     // 6. First-person weapon overlay if FP active
@@ -1245,15 +1411,23 @@ export class Canvas2DFallback {
       const kick = (player.kick || 0) * 18;
       ctx.save();
       ctx.translate(w * 0.72 + kick * 0.4, h * 0.84 + kick);
+      ctx.rotate(-0.14);
       ctx.fillStyle = player.tool === 0 ? '#8c6239' : '#2c3240';
       ctx.strokeStyle = '#0c111d';
       ctx.lineWidth = 3;
-      ctx.fillRect(-16, -24, 38, 120);
-      ctx.strokeRect(-16, -24, 38, 120);
+      ctx.fillRect(-16, -24, 34, 122);
+      ctx.strokeRect(-16, -24, 34, 122);
+      ctx.fillStyle = '#4e586e';
+      ctx.fillRect(-10, -48, 22, 26);
+      ctx.strokeRect(-10, -48, 22, 26);
       if (player.fl > 0) {
-        ctx.fillStyle = '#ffee66';
+        ctx.fillStyle = 'rgba(255,155,40,0.6)';
         ctx.beginPath();
-        ctx.arc(3, -34, 24, 0, Math.PI * 2);
+        ctx.arc(1, -56, 32, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff9b0';
+        ctx.beginPath();
+        ctx.arc(1, -56, 19, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -1281,8 +1455,9 @@ export class Canvas2DFallback {
     ctx.save();
     ctx.setTransform(this.pr, 0, 0, this.pr, 0, 0);
 
-    // Ocean backdrop
-    ctx.fillStyle = '#184b73';
+    const isTriad = Boolean(st.triad?.active);
+    // Ocean / Arena backdrop
+    ctx.fillStyle = isTriad ? '#0d1530' : '#184b73';
     ctx.fillRect(0, 0, w, h);
 
     ctx.save();
@@ -1291,24 +1466,59 @@ export class Canvas2DFallback {
     ctx.scale(scale, scale);
     ctx.translate(-player.x, -player.z);
 
-    // Cached island map
-    if (st.mapBg) {
-      const worldHalf = st.mapR * 1.08;
-      ctx.drawImage(st.mapBg, -worldHalf, -worldHalf, worldHalf * 2, worldHalf * 2);
+    if (isTriad && st.triad) {
+      ctx.fillStyle = '#172347';
+      ctx.strokeStyle = '#45c8ff';
+      ctx.lineWidth = 0.8;
+      ctx.fillRect(-75, -75, 150, 150);
+      ctx.strokeRect(-75, -75, 150, 150);
+      for (const c of st.triad.covers) {
+        ctx.fillStyle = hexCss(c.col);
+        ctx.fillRect(c.x - c.hx, c.z - c.hz, c.hx * 2, c.hz * 2);
+      }
+      for (const p of st.triad.pads) {
+        ctx.fillStyle = '#3ef2ff';
+        ctx.beginPath();
+        ctx.arc(p.x, p.z, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      for (const b of st.triad.bases) {
+        ctx.save();
+        ctx.translate(b.cx, b.cz);
+        ctx.rotate(Math.atan2(b.fx, b.fz));
+        ctx.fillStyle = 'rgba(28,54,118,0.85)';
+        ctx.fillRect(-5, -5, 10, 10);
+        ctx.strokeStyle = '#7ee8ff';
+        ctx.lineWidth = 0.35;
+        ctx.strokeRect(-5, -5, 10, 10);
+        ctx.strokeStyle = st.triad.countdown > 0 ? '#ff4a5a' : hexCss(b.color);
+        ctx.lineWidth = 0.65;
+        ctx.beginPath();
+        ctx.moveTo(-4.8, 5);
+        ctx.lineTo(4.8, 5);
+        ctx.stroke();
+        ctx.restore();
+      }
     } else {
-      ctx.fillStyle = '#4e9141';
-      ctx.beginPath();
-      ctx.arc(0, 0, st.mapR, 0, Math.PI * 2);
-      ctx.fill();
-    }
+      // Cached island map
+      if (st.mapBg) {
+        const worldHalf = st.mapR * 1.08;
+        ctx.drawImage(st.mapBg, -worldHalf, -worldHalf, worldHalf * 2, worldHalf * 2);
+      } else {
+        ctx.fillStyle = '#4e9141';
+        ctx.beginPath();
+        ctx.arc(0, 0, st.mapR, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-    // Rocks
-    ctx.fillStyle = '#7e7d78';
-    for (const r of st.rocks) {
-      if (Math.abs(r.x - player.x) > 120 || Math.abs(r.z - player.z) > 120) continue;
-      ctx.beginPath();
-      ctx.ellipse(r.x, r.z, r.hx * 1.15, r.hz * 1.15, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // Rocks
+      ctx.fillStyle = '#7e7d78';
+      for (const r of st.rocks) {
+        if (Math.abs(r.x - player.x) > 120 || Math.abs(r.z - player.z) > 120) continue;
+        ctx.beginPath();
+        ctx.ellipse(r.x, r.z, r.hx * 1.15, r.hz * 1.15, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // Player-built structures
@@ -1539,18 +1749,20 @@ export class Canvas2DFallback {
       ctx.restore();
     }
 
-    // Storm perimeter
-    ctx.strokeStyle = '#c45bff';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(0, 0, st.stormR, 0, Math.PI * 2);
-    ctx.stroke();
+    // Storm perimeter (BR only)
+    if (!isTriad) {
+      ctx.strokeStyle = '#c45bff';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, st.stormR, 0, Math.PI * 2);
+      ctx.stroke();
 
-    ctx.fillStyle = 'rgba(110, 20, 190, 0.34)';
-    ctx.beginPath();
-    ctx.rect(-1200, -1200, 2400, 2400);
-    ctx.arc(0, 0, st.stormR, 0, Math.PI * 2, true);
-    ctx.fill('evenodd');
+      ctx.fillStyle = 'rgba(110, 20, 190, 0.34)';
+      ctx.beginPath();
+      ctx.rect(-1200, -1200, 2400, 2400);
+      ctx.arc(0, 0, st.stormR, 0, Math.PI * 2, true);
+      ctx.fill('evenodd');
+    }
 
     ctx.restore();
 

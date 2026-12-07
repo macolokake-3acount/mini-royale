@@ -5,6 +5,8 @@
 
 import { useEffect } from 'react';
 import './game/game.css';
+import duosCover from './assets/images/duos_mode_cover_1796642540554.jpg';
+import triadCover from './assets/images/arena_triad_cover_1796642564315.jpg';
 import { startMiniRoyale } from './game/miniRoyaleEngine';
 
 export default function App() {
@@ -403,24 +405,85 @@ export default function App() {
           Cerrar
         </button>
       </div>
-      <div id="mode" className="mode-pop" hidden>
-        <div className="mode-pop-hd">
-          <span>ELEGIR MODO</span>
-          <button type="button" id="modeClose" aria-label="Cerrar selector">✕</button>
-        </div>
-        <div className="mode-pop-btns">
-          <button type="button" className="mb on" data-m="solo">
-            Solitario
-          </button>
-          <button type="button" className="mb" data-m="duo">
-            Dúos (compañero IA)
-          </button>
-          <button type="button" className="mb" data-m="prac">
-            Práctica
-          </button>
-        </div>
-        <div className="mode-pop-bots">
-          Bots: <input id="nb" type="range" min={4} max={60} defaultValue={30} /> <b id="nbv">30</b>
+      <div id="modeDiscovery" hidden role="dialog" aria-label="Elegir modo de juego">
+        <div className="md-layout">
+          <div className="md-main">
+            <div className="md-header">
+              <div>
+                <div className="md-kicker">DESCUBRIR · MINI ROYALE</div>
+                <h2>ELIGE TU MODO DE JUEGO</h2>
+              </div>
+              <button type="button" id="modeClose" className="md-x" aria-label="Cerrar">
+                ✕
+              </button>
+            </div>
+            <div className="md-sec-title">DESTACADOS DE MINI ROYALE</div>
+            <div className="md-grid" id="modeGrid">
+              <button type="button" className="md-card mb on" data-m="solo">
+                <img
+                  src="/assets/aistudio/Gemini_Generated_Image_wfpuypwfpuypwfpu__1__0eefccab.jpg"
+                  alt="Battle Royale Solitario"
+                />
+                <div className="md-card-grad" />
+                <span className="md-badge">BATTLE ROYALE</span>
+                <div className="md-card-meta">
+                  <b>SOLITARIO</b>
+                  <small>1 JUGADOR · ISLA COMPLETA</small>
+                </div>
+              </button>
+
+              <button type="button" className="md-card mb" data-m="duo">
+                <img src={duosCover} alt="Battle Royale Dúos" />
+                <div className="md-card-grad" />
+                <span className="md-badge">BATTLE ROYALE</span>
+                <div className="md-card-meta">
+                  <b>DÚOS</b>
+                  <small>2 JUGADORES · COMPAÑERO IA O AMIGO</small>
+                </div>
+              </button>
+
+              <button type="button" className="md-card mb triad" data-m="triad">
+                <img src={triadCover} alt="Arena Tríada FFA 3 Jugadores" />
+                <div className="md-card-grad" />
+                <span className="md-badge hot">NUEVO · COLISEO FFA</span>
+                <div className="md-card-meta">
+                  <b>ARENA TRÍADA</b>
+                  <small>3 JUGADORES · TODOS CONTRA TODOS</small>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <aside className="md-side">
+            <div className="md-side-kicker" id="modeDetailTag">
+              BATTLE ROYALE
+            </div>
+            <h3 id="modeDetailTitle">SOLITARIO</h3>
+            <p id="modeDetailDesc">
+              Salta del autobús de batalla sobre la isla completa, busca cofres y armas, construye coberturas y sobrevive a la tormenta hasta ser el último en pie.
+            </p>
+            <div className="md-specs" id="modeTriadInfo" hidden>
+              <span>⚡ 3 Jugadores FFA</span>
+              <span>🛡 3 Bases seguras con barrera</span>
+              <span>🎯 Armería gratis + Sifón 100/100</span>
+              <span>🏆 Meta: 20 eliminaciones o 8 min</span>
+            </div>
+            <div className="md-bots" id="modeBotsRow">
+              <div className="md-bots-hd">
+                <span>Rellenar con Bots</span>
+                <b id="nbv">30</b>
+              </div>
+              <input id="nb" type="range" min={4} max={60} defaultValue={30} />
+            </div>
+            <div className="md-actions">
+              <button type="button" id="modeAccept" className="md-accept">
+                ACEPTAR
+              </button>
+              <button type="button" id="modeCancel" className="md-cancel">
+                CANCELAR
+              </button>
+            </div>
+          </aside>
         </div>
       </div>
       <div id="lobbyPlayCard">
@@ -546,6 +609,53 @@ export default function App() {
         </div>
         <div className="bbt">
           <i id="bbf" />
+        </div>
+      </div>
+
+      <div id="triadHud" hidden aria-live="polite">
+        <div className="th-bar">
+          <div className="th-goal">META 20</div>
+          <div className="th-scores" id="triadScores" />
+          <div className="th-timer" id="triadTimer">
+            08:00
+          </div>
+        </div>
+      </div>
+      <div id="triadBanner" hidden />
+
+      <div id="triadLoadoutPanel" hidden role="dialog" aria-label="Armería de Base Tríada">
+        <div className="tl-card">
+          <div className="tl-hd">
+            <div>
+              <div className="tl-kicker">BASE SEGURA · ARMERÍA GRATUITA</div>
+              <h2>EQUIPA TU LOADOUT</h2>
+            </div>
+            <button type="button" className="uiBtn alt" id="triadLoadoutClose">
+              Listo (Esc / B)
+            </button>
+          </div>
+          <div className="tl-slot-row" id="triadSlotBar" />
+          <div className="tl-cats" id="triadWeaponCatalog" />
+          <p className="muted" style={{ margin: '10px 0 0' }}>
+            Elige primero el hueco (1-5) arriba y luego pulsa cualquier arma o especial. Munición y materiales infinitos.
+          </p>
+        </div>
+      </div>
+
+      <div id="triadEnd" hidden role="dialog" aria-label="Resultado Arena Tríada">
+        <div className="te-card">
+          <div className="te-kicker">ARENA TRÍADA · FFA 3 JUGADORES</div>
+          <h2 id="triadEndTitle">¡VICTORIA EN LA ARENA!</h2>
+          <p id="triadEndSub" />
+          <div id="triadEndBoard" className="te-board" />
+          <div className="te-btns">
+            <button type="button" className="md-accept" id="triadReplayBtn">
+              JUGAR DE NUEVO
+            </button>
+            <button type="button" className="md-cancel" id="triadLobbyBtn">
+              VOLVER A LA SALA
+            </button>
+          </div>
         </div>
       </div>
     </>

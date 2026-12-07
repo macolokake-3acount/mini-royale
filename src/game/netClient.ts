@@ -54,6 +54,7 @@ export interface NetMatchPlayer {
   rl: number;
   emoId: number;
   kills: number;
+  baseIdx?: number;
 }
 
 export interface NetMatchStartPayload {
@@ -255,6 +256,11 @@ export class NetClient {
   sendBotHit(botIdx: number, dmg: number, hs: boolean, weaponName: string, px: number, py: number, pz: number) {
     if (!this.matchId) return;
     this.socket.emit('match:botHit', { botIdx, dmg, hs, weaponName, px, py, pz });
+  }
+
+  reportTriadKill(payload: { killerId?: string; killerName?: string; killerBotIdx?: number; victimName?: string; weaponName?: string }) {
+    if (!this.matchId) return;
+    this.socket.emit('match:triadKillReport', payload);
   }
 
   dispose() {

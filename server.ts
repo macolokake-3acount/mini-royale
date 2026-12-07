@@ -84,6 +84,7 @@ interface MatchPlayer {
   rl: number;
   emoId: number;
   kills: number;
+  baseIdx: number;
 }
 
 interface LootEntry {
@@ -126,6 +127,60 @@ interface MatchRoom {
   destroyedTrees: Set<number>;
   builds: Map<string, BuildPiece>;
   ended: boolean;
+  triadBotKills?: number[];
+  triadBotNames?: string[];
+  respawnTimers?: Set<NodeJS.Timeout>;
+}
+
+const TRIAD_RADIUS = 54;
+const TRIAD_BASES_SRV = [0, 1, 2].map((b) => {
+  const a = -Math.PI / 2 + b * ((2 * Math.PI) / 3);
+  const cx = Math.cos(a) * TRIAD_RADIUS;
+  const cz = Math.sin(a) * TRIAD_RADIUS;
+  const len = Math.hypot(cx, cz) || 1;
+  return { cx, cz, fx: -cx / len, fz: -cz / len };
+});
+
+function isInsideTriadBase(x: number, y: number, z: number, baseIdx: number): boolean {
+  const base = TRIAD_BASES_SRV[((baseIdx % 3) + 3) % 3];
+  const dx = x - base.cx;
+  const dz = z - base.cz;
+  const rx = -base.fz;
+  const rz = base.fx;
+  const lx = dx * rx + dz * rz;
+  const lz = dx * base.fx + dz * base.fz;
+  return Math.abs(lx) <= 5.1 && Math.abs(lz) <= 5.1 && y >= -1 && y <= 5.5;
+}
+
+function finishTriadMatch(io: SocketIOServer, match: MatchRoom, winnerId: string | null, reason: 'kills' | 'time') {
+  if (match.ended) return;
+  match.ended = true;
+  if (match.respawnTimers) {
+    for (const t of match.respawnTimers) clearTimeout(t);
+    match.respawnTimers.clear();
+  }
+  const standings: Array<{ id: string; name: string; kills: number; isBot: boolean }> = [];
+  for (const p of match.players.values()) {
+    standings.push({ id: p.id, name: p.name, kills: p.kills, isBot: false });
+  }
+  const botKills = match.triadBotKills || [];
+  const botNames = match.triadBotNames || [];
+  for (let i = 0; i < match.botCount; i++) {
+    standings.push({
+      id: `bot_${i}`,
+      name: botNames[i] || `Bot Tríada ${i + 1}`,
+      kills: botKills[i] || 0,
+      isBot: true,
+    });
+  }
+  standings.sort((a, b) => b.kills - a.kills);
+  const top = standings[0];
+  io.to(`match:${match.id}`).emit('match:triadEnd', {
+    winnerId: winnerId || (top ? top.id : null),
+    winnerName: top ? top.name : 'Ganador',
+    reason,
+    standings,
+  });
 }
 
 interface QueueEntry {
@@ -251,20 +306,25 @@ function launchMatchFromEntries(io: SocketIOServer, mode: string, entries: Queue
   if (!entries.length) return;
   const matchId = 'match_' + crypto.randomUUID().slice(0, 10);
   const seed = Math.floor(Math.random() * 999999) + 1;
-  const targetTotal = clampNum(entries[0]?.targetTotal, 4, 61, 31);
+  const isTriad = mode === 'triad';
+  const targetTotal = isTriad ? 3 : clampNum(entries[0]?.targetTotal, 4, 61, 31);
   const players = new Map<string, MatchPlayer>();
   let teamCounter = 1;
   let hostId = '';
+  let triadIdx = 0;
 
   for (const entry of entries) {
     const teamId = mode === 'duo' ? teamCounter++ : 0;
     for (const m of entry.members) {
+      if (isTriad && players.size >= 3) break;
       const sock = io.sockets.sockets.get(m.socketId);
       if (!sock) continue;
       removeFromQueues(m.socketId);
       leaveMatch(sock, io);
       if (!hostId) hostId = sock.id;
       const pTeam = mode === 'duo' ? teamId : teamCounter++;
+      const baseIdx = isTriad ? triadIdx++ % 3 : 0;
+      const spawnBase = TRIAD_BASES_SRV[baseIdx];
       const mp: MatchPlayer = {
         id: sock.id,
         uid: m.uid,
@@ -274,17 +334,17 @@ function launchMatchFromEntries(io: SocketIOServer, mode: string, entries: Queue
         pickaxe: m.pickaxe,
         glider: m.glider,
         teamId: pTeam,
-        x: 0,
-        y: 85,
-        z: 0,
+        x: isTriad ? spawnBase.cx : 0,
+        y: isTriad ? 0 : 85,
+        z: isTriad ? spawnBase.cz : 0,
         vx: 0,
         vy: 0,
         vz: 0,
-        yaw: 0,
+        yaw: isTriad ? Math.atan2(-spawnBase.fx, -spawnBase.fz) : 0,
         pitch: 0,
         crouch: 0,
         gl: false,
-        bus: true,
+        bus: !isTriad,
         wet: false,
         mob: false,
         down: false,
@@ -298,6 +358,7 @@ function launchMatchFromEntries(io: SocketIOServer, mode: string, entries: Queue
         rl: 0,
         emoId: -1,
         kills: 0,
+        baseIdx,
       };
       players.set(sock.id, mp);
       socketToMatch.set(sock.id, matchId);
@@ -324,6 +385,9 @@ function launchMatchFromEntries(io: SocketIOServer, mode: string, entries: Queue
     destroyedTrees: new Set(),
     builds: new Map(),
     ended: false,
+    triadBotKills: isTriad ? Array(botCount).fill(0) : undefined,
+    triadBotNames: isTriad ? Array(botCount).fill('') : undefined,
+    respawnTimers: isTriad ? new Set() : undefined,
   };
   matches.set(matchId, match);
 
@@ -348,7 +412,18 @@ function flushQueue(io: SocketIOServer, mode: string) {
   }
   const list = matchmakingQueues.get(mode);
   if (!list || list.length === 0) return;
-  const batch = list.splice(0, 31);
+  let batch: QueueEntry[] = [];
+  if (mode === 'triad') {
+    let totalHumans = 0;
+    while (list.length > 0 && totalHumans < 3) {
+      if (totalHumans + list[0].members.length > 3 && batch.length > 0) break;
+      const item = list.shift()!;
+      batch.push(item);
+      totalHumans += item.members.length;
+    }
+  } else {
+    batch = list.splice(0, 31);
+  }
   launchMatchFromEntries(io, mode, batch, false);
 }
 
@@ -366,6 +441,10 @@ function leaveMatch(socket: Socket, io: SocketIOServer) {
   }
   match.players.delete(socket.id);
   if (match.players.size === 0) {
+    if (match.respawnTimers) {
+      for (const t of match.respawnTimers) clearTimeout(t);
+      match.respawnTimers.clear();
+    }
     matches.delete(matchId);
     return;
   }
@@ -585,8 +664,8 @@ async function startServer() {
 
     // Matchmaking & Launching
     socket.on('match:queue', (data: { mode?: string; targetTotal?: number; privateMatch?: boolean }) => {
-      const mode = data?.mode === 'duo' ? 'duo' : data?.mode === 'prac' ? 'prac' : 'solo';
-      const targetTotal = clampNum(data?.targetTotal, 4, 61, 31);
+      const mode = data?.mode === 'duo' ? 'duo' : data?.mode === 'triad' ? 'triad' : 'solo';
+      const targetTotal = mode === 'triad' ? 3 : clampNum(data?.targetTotal, 4, 61, 31);
       const partyCode = socketToParty.get(socket.id);
       const p = partyCode ? parties.get(partyCode) : ensureSoloParty(socket);
       if (!p) return;
@@ -601,8 +680,8 @@ async function startServer() {
         joinedAt: Date.now(),
       };
 
-      // Private party match OR Practice mode launches immediately with party members
-      if (mode === 'prac' || data?.privateMatch || p.isPrivate) {
+      // Private party match launches immediately with party members
+      if (data?.privateMatch || p.isPrivate) {
         launchMatchFromEntries(io, mode, [entry], p.isPrivate, p.code);
         return;
       }
@@ -660,7 +739,7 @@ async function startServer() {
       mp.wet = Boolean(st.wet);
       mp.mob = Boolean(st.mob);
       mp.down = Boolean(st.down);
-      mp.wi = clampNum(st.wi, -1, 20, mp.wi);
+      mp.wi = clampNum(st.wi, -1, 25, mp.wi);
       mp.r = clampNum(st.r, 0, 5, mp.r);
       mp.fl = clampNum(st.fl, 0, 1, 0);
       mp.rl = clampNum(st.rl, 0, 5, 0);
@@ -675,7 +754,7 @@ async function startServer() {
         const nextSh = clampNum(st.selfSh, 0, 100, mp.sh);
         if (nextSh <= mp.sh + 35) mp.sh = nextSh;
       }
-      if (st.selfDmg !== undefined) {
+      if (st.selfDmg !== undefined && match.mode !== 'triad') {
         const d = clampNum(st.selfDmg, 0, 100, 0);
         if (d > 0) {
           mp.hp = Math.max(0, mp.hp - d);
@@ -706,7 +785,7 @@ async function startServer() {
         tx: clampNum(data.tx, -700, 700, 0),
         ty: clampNum(data.ty, -20, 400, 0),
         tz: clampNum(data.tz, -700, 700, 0),
-        wi: clampNum(data.wi, 0, 10, 0),
+        wi: clampNum(data.wi, 0, 25, 0),
       });
     });
 
@@ -724,11 +803,17 @@ async function startServer() {
       }) => {
         const matchId = socketToMatch.get(socket.id);
         const match = matchId ? matches.get(matchId) : null;
-        if (!match) return;
+        if (!match || match.ended) return;
         const attacker = match.players.get(socket.id);
         const victim = typeof data.targetId === 'string' ? match.players.get(data.targetId) : null;
         if (!attacker || !victim || attacker.dead || victim.dead) return;
         if (attacker.teamId === victim.teamId && attacker.teamId > 0) return; // no friendly fire
+
+        const elapsed = (Date.now() - match.startedAt) / 1000;
+        if (match.mode === 'triad') {
+          if (elapsed < 5) return; // 5s base lock countdown
+          if (isInsideTriadBase(victim.x, victim.y, victim.z, victim.baseIdx)) return; // One-way safe base barrier
+        }
 
         const dmg = clampNum(data.dmg, 1, 220, 0);
         if (dmg <= 0) return;
@@ -745,6 +830,10 @@ async function startServer() {
         if (killed) {
           victim.dead = true;
           attacker.kills += 1;
+          if (match.mode === 'triad') {
+            attacker.hp = attacker.maxHp;
+            attacker.sh = 100;
+          }
         }
 
         io.to(`match:${matchId}`).emit('match:damaged', {
@@ -759,6 +848,9 @@ async function startServer() {
           hp: victim.hp,
           sh: victim.sh,
           killed,
+          attackerHp: attacker.hp,
+          attackerSh: attacker.sh,
+          attackerKills: attacker.kills,
           weaponName: typeof data.weaponName === 'string' ? data.weaponName.slice(0, 32) : 'Arma',
           px: clampNum(data.px, -700, 700, victim.x),
           py: clampNum(data.py, -20, 400, victim.y + 1.3),
@@ -771,9 +863,40 @@ async function startServer() {
             victimName: victim.name,
             attackerId: attacker.id,
             attackerName: attacker.name,
+            attackerKills: attacker.kills,
             weaponName: typeof data.weaponName === 'string' ? data.weaponName.slice(0, 32) : 'Arma',
             aliveHumans: Array.from(match.players.values()).filter((p) => !p.dead).length,
           });
+          if (match.mode === 'triad') {
+            if (attacker.kills >= 20) {
+              finishTriadMatch(io, match, attacker.id, 'kills');
+            } else {
+              const respawnTimer = setTimeout(() => {
+                match.respawnTimers?.delete(respawnTimer);
+                if (match.ended || !match.players.has(victim.id)) return;
+                const b = TRIAD_BASES_SRV[((victim.baseIdx % 3) + 3) % 3];
+                victim.dead = false;
+                victim.hp = victim.maxHp;
+                victim.sh = 0;
+                victim.x = b.cx;
+                victim.y = 0;
+                victim.z = b.cz;
+                victim.vx = 0;
+                victim.vy = 0;
+                victim.vz = 0;
+                io.to(`match:${matchId}`).emit('match:respawned', {
+                  playerId: victim.id,
+                  x: b.cx,
+                  y: 0,
+                  z: b.cz,
+                  hp: victim.hp,
+                  sh: 0,
+                  baseIdx: victim.baseIdx,
+                });
+              }, 2000);
+              match.respawnTimers?.add(respawnTimer);
+            }
+          }
         }
       },
     );
@@ -951,19 +1074,50 @@ async function startServer() {
       });
     });
 
+    // Arena Tríada kill / siphon tracking (human killing bot or bot killing bot/human)
+    socket.on(
+      'match:triadKillReport',
+      (data: { killerId?: string; killerName?: string; killerBotIdx?: number; victimName?: string; weaponName?: string }) => {
+        const matchId = socketToMatch.get(socket.id);
+        const match = matchId ? matches.get(matchId) : null;
+        if (!match || match.mode !== 'triad' || match.ended) return;
+
+        if (typeof data.killerId === 'string' && match.players.has(data.killerId)) {
+          const killer = match.players.get(data.killerId)!;
+          killer.kills += 1;
+          killer.hp = killer.maxHp;
+          killer.sh = 100;
+          if (killer.kills >= 20) finishTriadMatch(io, match, killer.id, 'kills');
+        } else if (typeof data.killerBotIdx === 'number' && match.hostId === socket.id && match.triadBotKills) {
+          const bIdx = clampNum(data.killerBotIdx, 0, 5, -1);
+          if (bIdx >= 0 && bIdx < match.triadBotKills.length) {
+            match.triadBotKills[bIdx] += 1;
+            if (match.triadBotNames && typeof data.killerName === 'string') {
+              match.triadBotNames[bIdx] = cleanName(data.killerName);
+            }
+            if (match.triadBotKills[bIdx] >= 20) {
+              finishTriadMatch(io, match, `bot_${bIdx}`, 'kills');
+            }
+          }
+        }
+      },
+    );
+
     // Sync state on reconnect or initial join
     socket.on('match:syncRequest', () => {
       const matchId = socketToMatch.get(socket.id);
       const match = matchId ? matches.get(matchId) : null;
       if (!match) return;
       const elapsed = (Date.now() - match.startedAt) / 1000;
-      const stormRadius = elapsed < 60 ? 420 : Math.max(15, 420 - (elapsed - 60) * (405 / 320));
+      const stormRadius = match.mode === 'triad' ? 9999 : elapsed < 60 ? 420 : Math.max(15, 420 - (elapsed - 60) * (405 / 320));
       socket.emit('match:fullSync', {
         matchId: match.id,
         hostId: match.hostId,
         startedAt: match.startedAt,
         elapsed,
         stormRadius,
+        triadCountdown: match.mode === 'triad' ? Math.max(0, 5 - elapsed) : 0,
+        triadRemaining: match.mode === 'triad' ? Math.max(0, 480 - elapsed) : 0,
         openedChests: Array.from(match.openedChests),
         groundLoot: Array.from(match.groundLoot.values()),
         pickedInitialLoot: Array.from(match.pickedInitialLoot),
@@ -985,16 +1139,22 @@ async function startServer() {
     });
   });
 
-  // 20 Hz world state & authoritative storm broadcast
+  // 20 Hz world state & authoritative storm / triad timer broadcast
   setInterval(() => {
     const now = Date.now();
     for (const [matchId, match] of matches.entries()) {
       if (match.players.size === 0) continue;
       const elapsed = (now - match.startedAt) / 1000;
-      const stormRadius = elapsed < 60 ? 420 : Math.max(15, 420 - (elapsed - 60) * (405 / 320));
+      const isTriad = match.mode === 'triad';
+      const stormRadius = isTriad ? 9999 : elapsed < 60 ? 420 : Math.max(15, 420 - (elapsed - 60) * (405 / 320));
+      if (isTriad && !match.ended && elapsed >= 480) {
+        finishTriadMatch(io, match, null, 'time');
+      }
       io.to(`match:${matchId}`).emit('match:state', {
         t: elapsed,
         stormRadius,
+        triadCountdown: isTriad ? Math.max(0, 5 - elapsed) : 0,
+        triadRemaining: isTriad ? Math.max(0, 480 - elapsed) : 0,
         players: Array.from(match.players.values()),
       });
     }
