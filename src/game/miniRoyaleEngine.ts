@@ -885,7 +885,7 @@ function buildTriadArena(){
  if(TRIAD.group){TRIAD.group.visible=true;return}
  const g=new THREE.Group();
  TRIAD.group=g;TRIAD.covers=[];TRIAD.ramps=[];TRIAD.pads=[];
- const floorMat=new THREE.MeshStandardMaterial({color:0x1b2234,roughness:0.75,metalness:0.18,normalMap:TXN.roca});
+ const floorMat=new THREE.MeshStandardMaterial({color:0x4ade80,roughness:0.8,metalness:0.05});
  const gridFloor=new THREE.Mesh(new THREE.BoxGeometry(150,1,150),floorMat);
  gridFloor.position.set(0,-0.5,0);gridFloor.receiveShadow=true;g.add(gridFloor);
  const ringMat=new THREE.MeshBasicMaterial({color:0x38bdf8,transparent:true,opacity:0.35,side:THREE.DoubleSide});
@@ -1649,7 +1649,7 @@ function m_mesh(L,mat){if(!L.length)return null;const m=new THREE.InstancedMesh(
  m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;m.frustumCulled=false;m.castShadow=false;m.receiveShadow=true;sc.add(m);return m}
 {const MAT={W:mundo(new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.76,metalness:0.04,envMapIntensity:0.65}),TX.tablas,.6),T:mundo(new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.9,metalness:0.02,envMapIntensity:0.45}),TX.tela,.9),P:new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.55,metalness:0.15,envMapIntensity:0.8}),G:new THREE.MeshBasicMaterial({color:0xffffff})};
  M_L.forEach((o,i)=>{const c=CITIES[i];['W','T','P','G'].forEach(k=>{const m=m_mesh(o[k],MAT[k]);if(m)M_V.push({m,x:c?c[0]:0,z:c?c[1]:0,r:c?c[2]+200:1e9})})})}
-function m_vis(){const px=started?P.x:LB.x,pz=started?P.z:LB.z;for(const q of M_V)q.m.visible=Math.hypot(px-q.x,pz-q.z)<q.r}
+function m_vis(){if(TRIAD.active){M_V.forEach(q=>{if(q.m)q.m.visible=false});return}const px=started?P.x:LB.x,pz=started?P.z:LB.z;for(const q of M_V)q.m.visible=Math.hypot(px-q.x,pz-q.z)<q.r}
 
 // arbustos decorativos (sin colisión) alrededor de los árboles y por la pradera
 {const NBU=520,bu=new THREE.InstancedMesh(LEAFG,leafMat,NBU);bu.receiveShadow=true;let n=0;for(let t=0;t<4000&&n<NBU;t++){let x,z;if(Math.random()<.5){const tr=TREES[Math.floor(Math.random()*TREES.length)];x=tr[0]+rn(-4,4);z=tr[1]+rn(-4,4)}else{x=(Math.random()-.5)*2*(R-20);z=(Math.random()-.5)*2*(R-20)}const h=H(x,z);if(h<1.9||h>8.5||enCiudad(x,z,2)||TREES.some(o=>Math.hypot(o[0]-x,o[1]-z)<1.6))continue;const s=rn(.28,.5);dm.rotation.set(0,rn(0,6.3),0);dm.scale.set(s*1.2,s*.8,s*1.2);dm.position.set(x,h+s*.7,z);dm.updateMatrix();bu.setMatrixAt(n,dm.matrix);bu.setColorAt(n,cq.setRGB(rn(1,1.2),rn(1,1.12),rn(.7,1)));n++}bu.count=n;bu.frustumCulled=false;sc.add(bu)}
