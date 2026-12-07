@@ -233,20 +233,6 @@ export default function App() {
               Mando Estándar (A abajo / B der.)
             </button>
           </div>
-          <span className="gfx-lbl" style={{ marginTop: 8, display: 'block' }}>
-            Modo visual (navegadores limitados / Switch)
-          </span>
-          <div className="gfx-tabs">
-            <button type="button" data-rmode="auto">
-              Auto
-            </button>
-            <button type="button" data-rmode="c3d">
-              3D Ligero
-            </button>
-            <button type="button" data-rmode="c2d">
-              2D Aéreo
-            </button>
-          </div>
         </div>
         <div className="help-cols">
           <div>
@@ -485,45 +471,8 @@ export default function App() {
             </button>
           </div>
         </div>
-        <div className="gfx-box">
-          <span className="gfx-lbl">Gráficos</span>
-          <div className="gfx-tabs">
-            <button type="button" data-gfx="ultra">
-              Ultra
-            </button>
-            <button type="button" data-gfx="balanced">
-              Medio
-            </button>
-            <button type="button" data-gfx="perf">
-              Bajo
-            </button>
-          </div>
-        </div>
-        <div className="gfx-box">
-          <span className="gfx-lbl">Motor 3D/2D</span>
-          <div className="gfx-tabs">
-            <button type="button" data-rmode="auto">
-              Auto
-            </button>
-            <button type="button" data-rmode="c3d">
-              3D Ligero
-            </button>
-            <button type="button" data-rmode="c2d">
-              2D Aéreo
-            </button>
-          </div>
-        </div>
-      </div>
-      <div id="ps">
-        <h3>MENÚ · PAUSA</h3>
-        <button type="button" id="pr">
-          REANUDAR
-        </button>
-        <button type="button" id="pc">
-          CONTROLES
-        </button>
-        <button type="button" id="pm">
-          MÚSICA
+        <button type="button" data-room-action="settingsTriggerBtn">
+          ⚙ Ajustes
         </button>
         <div className="gfx-box">
           <span className="gfx-lbl">Entrada</span>
@@ -542,34 +491,55 @@ export default function App() {
             </button>
           </div>
         </div>
-        <div className="gfx-box">
-          <span className="gfx-lbl">Gráficos</span>
-          <div className="gfx-tabs">
-            <button type="button" data-gfx="ultra">
-              Ultra
-            </button>
-            <button type="button" data-gfx="balanced">
-              Medio
-            </button>
-            <button type="button" data-gfx="perf">
-              Bajo
-            </button>
+      </div>
+      <button type="button" id="settingsTriggerBtn" style={{ display: 'none' }} aria-hidden="true" />
+      <div id="settingsPanel" style={{ display: 'none' }} role="dialog" aria-label="Ajustes">
+        <div className="stg-top">
+          <button type="button" className="stg-tab on" data-stg-tab="video">
+            <span>🖥</span>
+            <small>VÍDEO</small>
+          </button>
+          <button type="button" className="stg-tab" data-stg-tab="audio">
+            <span>🔊</span>
+            <small>AUDIO</small>
+          </button>
+          <button type="button" className="stg-tab" data-stg-tab="input">
+            <span>🎮</span>
+            <small>MANDO</small>
+          </button>
+        </div>
+        <div className="stg-body">
+          <div className="stg-left" id="stgLeft" />
+          <div className="stg-sep" />
+          <div className="stg-right">
+            <h4 id="stgDescTitle" />
+            <p id="stgDescBody" />
+            <div className="stg-opts" id="stgOptionsList" />
           </div>
         </div>
-        <div className="gfx-box">
-          <span className="gfx-lbl">Motor 3D/2D</span>
-          <div className="gfx-tabs">
-            <button type="button" data-rmode="auto">
-              Auto
-            </button>
-            <button type="button" data-rmode="c3d">
-              3D Ligero
-            </button>
-            <button type="button" data-rmode="c2d">
-              2D Aéreo
-            </button>
-          </div>
+        <div className="stg-foot">
+          <button type="button" className="stg-btn" id="stgReset">
+            RESTAURAR
+          </button>
+          <button type="button" className="stg-btn pri" id="stgClose">
+            VOLVER
+          </button>
         </div>
+      </div>
+      <div id="ps">
+        <h3>MENÚ · PAUSA</h3>
+        <button type="button" id="pr">
+          REANUDAR
+        </button>
+        <button type="button" id="psSettings">
+          ⚙ AJUSTES
+        </button>
+        <button type="button" id="pc">
+          CONTROLES
+        </button>
+        <button type="button" id="pm">
+          MÚSICA
+        </button>
         <button type="button" id="pe" className="ex">
           VOLVER A LA SALA
         </button>
