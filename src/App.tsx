@@ -9,7 +9,15 @@ import { startMiniRoyale } from './game/miniRoyaleEngine';
 
 export default function App() {
   useEffect(() => {
-    return startMiniRoyale();
+    try {
+      return startMiniRoyale();
+    } catch (err) {
+      const show = (window as unknown as { __mrShowFatalError?: (t: string, d: string) => void }).__mrShowFatalError;
+      if (show) {
+        show('No se pudo inicializar el motor del juego', err instanceof Error ? `${err.message}\n${err.stack || ''}` : String(err));
+      }
+      return undefined;
+    }
   }, []);
 
   return (

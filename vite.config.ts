@@ -1,4 +1,5 @@
 import tailwindcss from '@tailwindcss/vite';
+import legacy from '@vitejs/plugin-legacy';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
@@ -9,6 +10,10 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      legacy({
+        targets: ['defaults', 'chrome >= 60', 'firefox >= 60', 'safari >= 11', 'ios_saf >= 11', 'edge >= 79'],
+        modernPolyfills: true,
+      }),
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
@@ -28,6 +33,9 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      target: 'es2017',
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

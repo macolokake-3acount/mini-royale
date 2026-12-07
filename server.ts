@@ -625,7 +625,7 @@ async function startServer() {
       }
 
       if (!queueTimers.has(mode)) {
-        const timer = setTimeout(() => flushQueue(io, mode), 2200);
+        const timer = setTimeout(() => flushQueue(io, mode), 2900);
         queueTimers.set(mode, timer);
       }
     });

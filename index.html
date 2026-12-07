@@ -24,6 +24,73 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      (function () {
+        var shown = false;
+        function showBootError(title, detail) {
+          try {
+            var ldr = document.getElementById('ldr');
+            if (ldr) ldr.classList.remove('on');
+            var box = document.getElementById('mrBootErr');
+            if (!box) {
+              box = document.createElement('div');
+              box.id = 'mrBootErr';
+              box.style.cssText =
+                'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(10,13,26,0.94);color:#fff;font-family:system-ui,-apple-system,sans-serif;';
+              box.innerHTML =
+                '<div style="max-width:560px;width:100%;background:#161d38;border:2px solid #ff5a5a;border-radius:16px;padding:22px;box-shadow:0 18px 48px rgba(0,0,0,.65)">' +
+                '<div style="font-size:12px;letter-spacing:2px;color:#ff9494;font-weight:800">MINI ROYALE · ERROR DE CARGA</div>' +
+                '<h2 id="mrBootErrTitle" style="margin:6px 0 10px;font-size:22px;font-weight:900">No se pudo cargar el juego</h2>' +
+                '<pre id="mrBootErrMsg" style="white-space:pre-wrap;word-break:break-word;background:rgba(0,0,0,.38);padding:12px;border-radius:10px;font-size:13px;line-height:1.45;color:#ffd6d6;max-height:220px;overflow:auto;margin:0 0 14px"></pre>' +
+                '<div style="display:flex;gap:10px;flex-wrap:wrap">' +
+                '<button id="mrBootReload" type="button" style="padding:10px 18px;border-radius:10px;border:0;background:linear-gradient(#ffe45c,#ffb21a);color:#2a1700;font-weight:900;cursor:pointer">Reintentar</button>' +
+                '<button id="mrBootDismiss" type="button" style="padding:10px 16px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff;font-weight:700;cursor:pointer">Cerrar aviso</button>' +
+                '</div></div>';
+              document.body.appendChild(box);
+              document.getElementById('mrBootReload').onclick = function () {
+                window.location.reload();
+              };
+              document.getElementById('mrBootDismiss').onclick = function () {
+                box.style.display = 'none';
+              };
+            }
+            box.style.display = 'flex';
+            var tEl = document.getElementById('mrBootErrTitle');
+            var mEl = document.getElementById('mrBootErrMsg');
+            if (tEl && title) tEl.textContent = String(title);
+            if (mEl) {
+              var msg = String(detail || 'Error desconocido');
+              if (shown && mEl.textContent && mEl.textContent.indexOf(msg) === -1) {
+                mEl.textContent += '\n\n' + msg;
+              } else if (!shown) {
+                mEl.textContent = msg;
+              }
+            }
+            shown = true;
+          } catch (e) {}
+        }
+        window.__mrShowFatalError = showBootError;
+        window.addEventListener('error', function (ev) {
+          var target = ev && ev.target;
+          if (target && target.tagName === 'SCRIPT' && target.src) {
+            showBootError('Error al descargar un script del juego', 'No se pudo cargar: ' + target.src);
+            return;
+          }
+          var err = ev && ev.error;
+          var txt = (ev && ev.message) || (err && err.message) || 'Error inesperado de JavaScript';
+          if (txt === 'ResizeObserver loop limit exceeded' || txt === 'Script error.') return;
+          showBootError('Error al iniciar Mini Royale', txt + (err && err.stack ? '\n' + String(err.stack).split('\n').slice(0, 4).join('\n') : ''));
+        }, true);
+        window.addEventListener('unhandledrejection', function (ev) {
+          var r = ev && ev.reason;
+          var msg = r && r.message ? r.message : String(r || '');
+          if (!msg || /AbortError|NotAllowedError|play\(\)|WebSocket|network|auth\/popup/i.test(msg)) return;
+          if (!document.body || !document.body.classList.contains('ingame')) {
+            showBootError('Error de carga', msg);
+          }
+        });
+      })();
+    </script>
     <script src="/mr_audio.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
