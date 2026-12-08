@@ -851,20 +851,66 @@ export class Canvas2DFallback {
       drawLobbyHouse(w * 0.5, h * 0.44, w * 0.09, h * 0.07, '#06b6d4', '#67e8f9');
       drawLobbyHouse(w * 0.78, h * 0.55, w * 0.095, h * 0.075, '#ef4444', '#fca5a5');
     } else if (isCity) {
-      // Stylized city skyline behind lobby character
-      const bldColors = ['#3b4d78', '#4f628f', '#2b395c', '#5b6f9e', '#36466d'];
-      const count = 11;
-      for (let i = 0; i < count; i++) {
-        const bw = w / count;
-        const bh = h * (0.14 + ((i * 37) % 15) * 0.011);
-        ctx.fillStyle = bldColors[i % bldColors.length];
-        ctx.fillRect(i * bw, h * 0.74 - bh, bw - 3, bh + h * 0.26);
-        ctx.fillStyle = 'rgba(255,235,150,0.45)';
-        for (let wy = h * 0.74 - bh + 12; wy < h * 0.68; wy += 16) {
-          ctx.fillRect(i * bw + 8, wy, Math.max(6, bw * 0.22), 8);
-          ctx.fillRect(i * bw + bw * 0.52, wy, Math.max(6, bw * 0.22), 8);
+      // Sun + open green countryside surrounding Ciudad Lula
+      ctx.fillStyle = 'rgba(255, 245, 185, 0.9)';
+      ctx.beginPath();
+      ctx.arc(w * 0.8, h * 0.16, Math.min(30, w * 0.04), 0, Math.PI * 2);
+      ctx.fill();
+
+      const fieldG = ctx.createLinearGradient(0, h * 0.44, 0, h);
+      fieldG.addColorStop(0, '#4bb938');
+      fieldG.addColorStop(0.55, '#3b9c2b');
+      fieldG.addColorStop(1, '#2b7a1f');
+      ctx.fillStyle = fieldG;
+      ctx.fillRect(0, h * 0.48, w, h * 0.52);
+
+      // Paved Ciudad Lula plaza & roads in the center with green meadow borders on both sides
+      ctx.fillStyle = '#4f5866';
+      ctx.beginPath();
+      ctx.moveTo(w * 0.16, h * 0.54);
+      ctx.lineTo(w * 0.84, h * 0.54);
+      ctx.lineTo(w * 0.96, h);
+      ctx.lineTo(w * 0.04, h);
+      ctx.closePath();
+      ctx.fill();
+
+      // Cyan invisible boundary glow around the city zone
+      ctx.strokeStyle = 'rgba(92, 225, 255, 0.65)';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(w * 0.14, h * 0.48, w * 0.72, h * 0.5);
+
+      // Ciudad Lula houses & towers behind pedestal
+      const blds = [
+        { x: 0.19, bw: 0.075, bh: 0.14, c: '#c87f55', r: '#7a3b28' },
+        { x: 0.28, bw: 0.085, bh: 0.21, c: '#5c78a6', r: '#28364f' },
+        { x: 0.38, bw: 0.075, bh: 0.16, c: '#b89460', r: '#694a28' },
+        { x: 0.54, bw: 0.08, bh: 0.24, c: '#6e5c94', r: '#372a52' },
+        { x: 0.64, bw: 0.085, bh: 0.17, c: '#9e6258', r: '#592922' },
+        { x: 0.74, bw: 0.075, bh: 0.15, c: '#5b8a78', r: '#254a3c' },
+      ];
+      for (const b of blds) {
+        const bx = w * b.x;
+        const bw = w * b.bw;
+        const bh = h * b.bh;
+        const by = h * 0.56 - bh;
+        ctx.fillStyle = b.c;
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.fillStyle = b.r;
+        ctx.fillRect(bx - 3, by - 6, bw + 6, 8);
+        ctx.fillStyle = 'rgba(255, 236, 160, 0.58)';
+        for (let wy = by + 10; wy < h * 0.54; wy += 15) {
+          ctx.fillRect(bx + 7, wy, Math.max(5, bw * 0.22), 7);
+          ctx.fillRect(bx + bw * 0.54, wy, Math.max(5, bw * 0.22), 7);
         }
       }
+      // Central Ciudad Lula fountain
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.ellipse(w * 0.49, h * 0.58, w * 0.055, h * 0.022, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 3;
+      ctx.stroke();
     } else {
       ctx.fillStyle = 'rgba(20,38,76,0.36)';
       ctx.beginPath();

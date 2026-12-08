@@ -444,3 +444,18 @@ body.input-touch .hb-k{display:none}
 .tl-wpn:hover{border-color:#7ee8ff;background:rgba(26,64,158,.92)}
 .tl-wpn small{font-size:10px;color:#bfe5ff;opacity:.9}
 @media(max-width:650px){.th-bar{gap:6px;padding:5px 8px}.th-p,.th-chip{padding:3px 6px;font-size:11px}.tl-slot-row{grid-template-columns:repeat(2,1fr)}}
+
+/* ---------- Battle Bus Countdown & Private Friend Room ---------- */
+#busBanner{position:fixed;top:16px;left:50%;transform:translateX(-50%) skewX(-8deg);z-index:8;pointer-events:none;display:flex;align-items:center;gap:12px;background:linear-gradient(110deg,#07163bee,#102a74ee);border:2px solid #7ee8ff;border-radius:8px;padding:7px 18px;box-shadow:0 8px 26px rgba(0,0,0,.62),0 0 18px rgba(92,225,255,.32);max-width:92vw}
+#busBanner[hidden]{display:none!important}
+#busBanner .bb-ico{transform:skewX(8deg);font-size:18px;line-height:1}
+#busBanner .bb-tag{transform:skewX(8deg);font:900 italic 15px/1.15 system-ui,sans-serif;color:#fff;letter-spacing:.7px;text-shadow:0 2px 5px #000;white-space:nowrap}
+#busBanner .bb-time{transform:skewX(8deg);background:#ffe14a;color:#10172a;font:900 italic 17px/1 'Lilita One',system-ui,sans-serif;padding:5px 10px;border-radius:5px;min-width:34px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+#busBanner.open{border-color:#ffe14a}
+.md-priv-room{margin-top:8px;padding:8px 10px;border-radius:8px;background:rgba(6,16,44,.65);border:1px solid rgba(126,232,255,.32);display:flex;flex-direction:column;gap:8px}
+.md-priv-room[hidden]{display:none!important}
+.md-priv-code-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font:700 12px/1.2 system-ui,sans-serif;color:#cbe5ff}
+#modePrivCode{color:#ffe14a;font:900 13px/1 system-ui,sans-serif;letter-spacing:.6px}
+.md-priv-code-row small{color:#8fd6ff;font-size:10px}
+@media(max-width:650px){#busBanner{padding:5px 12px;gap:8px}#busBanner .bb-tag{font-size:12px}#busBanner .bb-time{font-size:14px;padding:4px 8px}}
+

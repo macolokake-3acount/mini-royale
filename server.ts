@@ -197,6 +197,8 @@ interface QueueEntry {
   partyCode: string;
   mode: string;
   targetTotal: number;
+  botCount?: number;
+  soloWithFriends?: boolean;
   cityStorm?: boolean;
   members: PartyMember[];
   joinedAt: number;
@@ -319,7 +321,16 @@ function launchMatchFromEntries(io: SocketIOServer, mode: string, entries: Queue
   const isTriad = mode === 'triad';
   const isCity = mode === 'city';
   const cityStorm = entries[0]?.cityStorm !== false;
-  const targetTotal = isTriad ? 3 : clampNum(entries[0]?.targetTotal, 4, 61, 31);
+  const soloWithFriends = Boolean(entries[0]?.soloWithFriends) && (isTriad || isCity);
+  const rawBotCount = entries[0]?.botCount !== undefined ? clampNum(entries[0].botCount, 10, 30, 30) : undefined;
+  const partyHumans = entries.reduce((acc, e) => acc + e.members.length, 0);
+  const targetTotal = isTriad
+    ? (soloWithFriends ? Math.max(1, partyHumans) : 3)
+    : soloWithFriends
+      ? Math.max(1, partyHumans)
+      : rawBotCount !== undefined
+        ? rawBotCount + Math.max(1, partyHumans)
+        : clampNum(entries[0]?.targetTotal, 1, 61, 31);
   const players = new Map<string, MatchPlayer>();
   let teamCounter = 1;
   let hostId = '';
@@ -382,7 +393,13 @@ function launchMatchFromEntries(io: SocketIOServer, mode: string, entries: Queue
 
   if (players.size === 0) return;
 
-  const botCount = isTriad ? Math.max(0, 3 - players.size) : Math.max(0, targetTotal - players.size);
+  const botCount = soloWithFriends
+    ? 0
+    : isTriad
+      ? Math.max(0, 3 - players.size)
+      : rawBotCount !== undefined
+        ? rawBotCount
+        : Math.max(0, targetTotal - players.size);
   const match: MatchRoom = {
     id: matchId,
     mode,
@@ -402,7 +419,7 @@ function launchMatchFromEntries(io: SocketIOServer, mode: string, entries: Queue
     cityStorm,
     triadBotKills: isTriad ? Array(botCount).fill(0) : undefined,
     triadBotNames: isTriad ? Array(botCount).fill('') : undefined,
-    respawnTimers: isTriad ? new Set() : undefined,
+    respawnTimers: (isTriad || isCity) ? new Set() : undefined,
   };
   matches.set(matchId, match);
 
@@ -679,30 +696,43 @@ async function startServer() {
     });
 
     // Matchmaking & Launching
-    socket.on('match:queue', (data: { mode?: string; targetTotal?: number; privateMatch?: boolean; storm?: boolean }) => {
-      const mode = data?.mode === 'duo' ? 'duo' : data?.mode === 'triad' ? 'triad' : data?.mode === 'city' ? 'city' : 'solo';
-      const targetTotal = mode === 'triad' ? 3 : clampNum(data?.targetTotal, 4, 61, 31);
-      const cityStorm = data?.storm !== false;
-      const partyCode = socketToParty.get(socket.id);
-      const p = partyCode ? parties.get(partyCode) : ensureSoloParty(socket);
-      if (!p) return;
+    socket.on(
+      'match:queue',
+      (data: { mode?: string; targetTotal?: number; privateMatch?: boolean; storm?: boolean; botCount?: number; soloWithFriends?: boolean }) => {
+        const mode = data?.mode === 'duo' ? 'duo' : data?.mode === 'triad' ? 'triad' : data?.mode === 'city' ? 'city' : 'solo';
+        const soloWithFriends = Boolean(data?.soloWithFriends) && (mode === 'triad' || mode === 'city');
+        const requestedBots = data?.botCount !== undefined ? clampNum(data.botCount, 10, 30, 30) : undefined;
+        const cityStorm = data?.storm !== false;
+        const partyCode = socketToParty.get(socket.id);
+        const p = partyCode ? parties.get(partyCode) : ensureSoloParty(socket);
+        if (!p) return;
 
-      const members = Array.from(p.members.values());
-      const entry: QueueEntry = {
-        socketId: socket.id,
-        partyCode: p.code,
-        mode,
-        targetTotal,
-        cityStorm,
-        members,
-        joinedAt: Date.now(),
-      };
+        const members = Array.from(p.members.values());
+        const targetTotal =
+          mode === 'triad'
+            ? (soloWithFriends ? members.length : 3)
+            : soloWithFriends
+              ? members.length
+              : requestedBots !== undefined
+                ? requestedBots + members.length
+                : clampNum(data?.targetTotal, 1, 61, 31);
+        const entry: QueueEntry = {
+          socketId: socket.id,
+          partyCode: p.code,
+          mode,
+          targetTotal,
+          botCount: soloWithFriends ? 0 : requestedBots,
+          soloWithFriends,
+          cityStorm,
+          members,
+          joinedAt: Date.now(),
+        };
 
-      // Private party match launches immediately with party members
-      if (data?.privateMatch || p.isPrivate) {
-        launchMatchFromEntries(io, mode, [entry], p.isPrivate, p.code);
-        return;
-      }
+        // Private party match launches immediately with party members
+        if (data?.privateMatch || p.isPrivate || soloWithFriends) {
+          launchMatchFromEntries(io, mode, [entry], Boolean(p.isPrivate || data?.privateMatch || soloWithFriends), p.code);
+          return;
+        }
 
       removeFromQueues(socket.id);
       if (!matchmakingQueues.has(mode)) matchmakingQueues.set(mode, []);
@@ -741,7 +771,16 @@ async function startServer() {
       const matchId = socketToMatch.get(socket.id);
       const match = matchId ? matches.get(matchId) : null;
       const mp = match?.players.get(socket.id);
-      if (!match || !mp || mp.dead) return;
+      if (!match || !mp) return;
+      if (mp.dead) {
+        if (st.respawn === true && (match.mode === 'triad' || match.mode === 'city')) {
+          mp.dead = false;
+          mp.hp = clampNum(st.hp, 1, mp.maxHp, mp.maxHp);
+          mp.sh = clampNum(st.sh, 0, 100, match.mode === 'city' ? 50 : 0);
+        } else {
+          return;
+        }
+      }
 
       mp.x = clampNum(st.x, -700, 700, mp.x);
       mp.y = clampNum(st.y, -20, 400, mp.y);
@@ -914,6 +953,32 @@ async function startServer() {
               }, 2000);
               match.respawnTimers?.add(respawnTimer);
             }
+          } else if (match.mode === 'city') {
+            const respawnTimer = setTimeout(() => {
+              match.respawnTimers?.delete(respawnTimer);
+              if (match.ended || !match.players.has(victim.id)) return;
+              const rx = 10 + (Math.random() - 0.5) * 24;
+              const rz = -10 + (Math.random() - 0.5) * 24;
+              victim.dead = false;
+              victim.hp = victim.maxHp;
+              victim.sh = 50;
+              victim.x = rx;
+              victim.y = 2.8;
+              victim.z = rz;
+              victim.vx = 0;
+              victim.vy = 0;
+              victim.vz = 0;
+              io.to(`match:${matchId}`).emit('match:respawned', {
+                playerId: victim.id,
+                x: rx,
+                y: 2.8,
+                z: rz,
+                hp: victim.hp,
+                sh: 50,
+                baseIdx: 0,
+              });
+            }, 1500);
+            match.respawnTimers?.add(respawnTimer);
           }
         }
       },

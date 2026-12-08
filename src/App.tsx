@@ -5,8 +5,6 @@
 
 import { useEffect } from 'react';
 import './game/game.css';
-import duosCover from './assets/images/duos_mode_cover_1796642540554.jpg';
-import triadCover from './assets/images/arena_triad_cover_1796642564315.jpg';
 import { startMiniRoyale } from './game/miniRoyaleEngine';
 
 export default function App() {
@@ -47,6 +45,7 @@ export default function App() {
       <div id="vig" />
       <div className="h" id="kf" />
       <div className="h" id="elim" />
+      <div className="h" id="busBanner" hidden />
       <div className="h" id="tl" />
       <div className="h" id="tr">
         60 FPS · res 100%
@@ -433,7 +432,10 @@ export default function App() {
               </button>
 
               <button type="button" className="md-card mb" data-m="duo">
-                <img src={duosCover} alt="Battle Royale Dúos" />
+                <img
+                  src="/assets/aistudio/Gemini_Generated_Image_tkzis9tkzis9tkzi_c3272266.jpeg"
+                  alt="Battle Royale Dúos"
+                />
                 <div className="md-card-grad" />
                 <span className="md-badge">BATTLE ROYALE</span>
                 <div className="md-card-meta">
@@ -443,7 +445,11 @@ export default function App() {
               </button>
 
               <button type="button" className="md-card mb triad" data-m="triad">
-                <img src={triadCover} alt="Arena Tríada FFA 3 Jugadores" />
+                <img
+                  id="triadCardImg"
+                  src="/assets/aistudio/Gemini_Generated_Image_wfpuypwfpuypwfpu__1__0eefccab.jpg"
+                  alt="Arena Tríada FFA 3 Jugadores"
+                />
                 <div className="md-card-grad" />
                 <span className="md-badge hot">NUEVO · COLISEO FFA</span>
                 <div className="md-card-meta">
@@ -454,6 +460,7 @@ export default function App() {
 
               <button type="button" className="md-card mb" data-m="city">
                 <img
+                  id="cityCardImg"
                   src="/assets/aistudio/Gemini_Generated_Image_wfpuypwfpuypwfpu__1__0eefccab.jpg"
                   alt="Ciudad Táctica con campo alrededor"
                   style={{ objectPosition: '50% 32%', filter: 'saturate(1.2) contrast(1.08)' }}
@@ -488,6 +495,34 @@ export default function App() {
               <span>🟡 Escopeta, Subfusil, Fusil y Franco Legendarios</span>
               <span>🧪 Poción de escudo ilimitada (∞)</span>
             </div>
+            <div className="md-bots" id="modePrivacyRow" hidden>
+              <div className="md-bots-hd">
+                <span>Acceso a la partida</span>
+                <b id="modePrivVal">PÚBLICA</b>
+              </div>
+              <div className="md-toggle-row">
+                <button type="button" className="md-toggle on" data-mode-priv="0">
+                  Pública (Con Bots)
+                </button>
+                <button type="button" className="md-toggle" data-mode-priv="1">
+                  Privada · Solo amigos
+                </button>
+              </div>
+              <div className="md-priv-room" id="modePrivRoomBox" hidden>
+                <div className="md-priv-code-row">
+                  <span>Sala: <b id="modePrivCode">MR-00000</b></span>
+                  <small id="modePrivHint">Comparte el código o invita</small>
+                </div>
+                <div className="md-toggle-row">
+                  <button type="button" className="md-toggle" id="modePrivCreateBtn">
+                    Crear sala
+                  </button>
+                  <button type="button" className="md-toggle" id="modePrivInviteBtn">
+                    Invitar amigo
+                  </button>
+                </div>
+              </div>
+            </div>
             <div className="md-bots" id="modeStormRow" hidden>
               <div className="md-bots-hd">
                 <span>Tormenta</span>
@@ -507,7 +542,7 @@ export default function App() {
                 <span>Rellenar con Bots</span>
                 <b id="nbv">30</b>
               </div>
-              <input id="nb" type="range" min={4} max={60} defaultValue={30} />
+              <input id="nb" type="range" min={10} max={30} defaultValue={30} />
             </div>
             <div className="md-actions">
               <button type="button" id="modeAccept" className="md-accept">

@@ -170,8 +170,8 @@ export class NetClient {
     this.socket.emit('party:inviteOnline', { toUid, fromName, fromMrId, roomCode });
   }
 
-  queueMatch(mode: string, targetTotal: number, privateMatch = false, storm = true) {
-    this.socket.emit('match:queue', { mode, targetTotal, privateMatch, storm });
+  queueMatch(mode: string, targetTotal: number, privateMatch = false, storm = true, botCount?: number, soloWithFriends = false) {
+    this.socket.emit('match:queue', { mode, targetTotal, privateMatch, storm, botCount, soloWithFriends });
   }
 
   cancelQueue() {
