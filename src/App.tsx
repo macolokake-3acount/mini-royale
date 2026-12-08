@@ -451,6 +451,20 @@ export default function App() {
                   <small>3 JUGADORES · TODOS CONTRA TODOS</small>
                 </div>
               </button>
+
+              <button type="button" className="md-card mb" data-m="city">
+                <img
+                  src="/assets/aistudio/Gemini_Generated_Image_wfpuypwfpuypwfpu__1__0eefccab.jpg"
+                  alt="Ciudad Táctica con campo alrededor"
+                  style={{ objectPosition: '50% 32%', filter: 'saturate(1.2) contrast(1.08)' }}
+                />
+                <div className="md-card-grad" />
+                <span className="md-badge hot">CIUDAD + CAMPO</span>
+                <div className="md-card-meta">
+                  <b>CIUDAD TÁCTICA</b>
+                  <small>SOLO CIUDAD · ARSENAL LEGENDARIO</small>
+                </div>
+              </button>
             </div>
           </div>
 
@@ -463,10 +477,30 @@ export default function App() {
               Salta del autobús de batalla sobre la isla completa, busca cofres y armas, construye coberturas y sobrevive a la tormenta hasta ser el último en pie.
             </p>
             <div className="md-specs" id="modeTriadInfo" hidden>
-              <span>⚡ 3 Jugadores FFA</span>
-              <span>🛡 3 Bases seguras con barrera</span>
-              <span>🎯 Armería gratis + Sifón 100/100</span>
+              <span>⚡ 3 Jugadores FFA (o Bots)</span>
+              <span>🏠 3 Casas base con armería interior</span>
+              <span>🎯 Paredes con armas + Sifón 100/100</span>
               <span>🏆 Meta: 20 eliminaciones o 8 min</span>
+            </div>
+            <div className="md-specs" id="modeCityInfo" hidden>
+              <span>🏙️ Solo Ciudad Lula + campo alrededor</span>
+              <span>🧱 Paredes invisibles en los bordes</span>
+              <span>🟡 Escopeta, Subfusil, Fusil y Franco Legendarios</span>
+              <span>🧪 Poción de escudo ilimitada (∞)</span>
+            </div>
+            <div className="md-bots" id="modeStormRow" hidden>
+              <div className="md-bots-hd">
+                <span>Tormenta</span>
+                <b id="cityStormVal">ACTIVADA</b>
+              </div>
+              <div className="md-toggle-row">
+                <button type="button" className="md-toggle on" data-city-storm="1">
+                  Con Tormenta
+                </button>
+                <button type="button" className="md-toggle" data-city-storm="0">
+                  Sin Tormenta
+                </button>
+              </div>
             </div>
             <div className="md-bots" id="modeBotsRow">
               <div className="md-bots-hd">

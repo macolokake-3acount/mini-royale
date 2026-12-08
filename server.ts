@@ -127,12 +127,13 @@ interface MatchRoom {
   destroyedTrees: Set<number>;
   builds: Map<string, BuildPiece>;
   ended: boolean;
+  cityStorm?: boolean;
   triadBotKills?: number[];
   triadBotNames?: string[];
   respawnTimers?: Set<NodeJS.Timeout>;
 }
 
-const TRIAD_RADIUS = 54;
+const TRIAD_RADIUS = 56;
 const TRIAD_BASES_SRV = [0, 1, 2].map((b) => {
   const a = -Math.PI / 2 + b * ((2 * Math.PI) / 3);
   const cx = Math.cos(a) * TRIAD_RADIUS;
@@ -149,7 +150,15 @@ function isInsideTriadBase(x: number, y: number, z: number, baseIdx: number): bo
   const rz = base.fx;
   const lx = dx * rx + dz * rz;
   const lz = dx * base.fx + dz * base.fz;
-  return Math.abs(lx) <= 5.1 && Math.abs(lz) <= 5.1 && y >= -1 && y <= 5.5;
+  return Math.abs(lx) <= 6.2 && Math.abs(lz) <= 5.2 && y >= -1 && y <= 5.5;
+}
+
+function computeStormRadius(match: MatchRoom, elapsed: number): number {
+  if (match.mode === 'triad' || (match.mode === 'city' && match.cityStorm === false)) return 9999;
+  if (match.mode === 'city') {
+    return elapsed < 15 ? 135 : Math.max(14, 135 - (elapsed - 15) * (121 / 140));
+  }
+  return elapsed < 60 ? 420 : Math.max(15, 420 - (elapsed - 60) * (405 / 320));
 }
 
 function finishTriadMatch(io: SocketIOServer, match: MatchRoom, winnerId: string | null, reason: 'kills' | 'time') {
@@ -188,6 +197,7 @@ interface QueueEntry {
   partyCode: string;
   mode: string;
   targetTotal: number;
+  cityStorm?: boolean;
   members: PartyMember[];
   joinedAt: number;
 }
@@ -307,6 +317,8 @@ function launchMatchFromEntries(io: SocketIOServer, mode: string, entries: Queue
   const matchId = 'match_' + crypto.randomUUID().slice(0, 10);
   const seed = Math.floor(Math.random() * 999999) + 1;
   const isTriad = mode === 'triad';
+  const isCity = mode === 'city';
+  const cityStorm = entries[0]?.cityStorm !== false;
   const targetTotal = isTriad ? 3 : clampNum(entries[0]?.targetTotal, 4, 61, 31);
   const players = new Map<string, MatchPlayer>();
   let teamCounter = 1;
@@ -325,6 +337,8 @@ function launchMatchFromEntries(io: SocketIOServer, mode: string, entries: Queue
       const pTeam = mode === 'duo' ? teamId : teamCounter++;
       const baseIdx = isTriad ? triadIdx++ % 3 : 0;
       const spawnBase = TRIAD_BASES_SRV[baseIdx];
+      const cityX = 10 + (Math.random() - 0.5) * 90;
+      const cityZ = -10 + (Math.random() - 0.5) * 90;
       const mp: MatchPlayer = {
         id: sock.id,
         uid: m.uid,
@@ -334,9 +348,9 @@ function launchMatchFromEntries(io: SocketIOServer, mode: string, entries: Queue
         pickaxe: m.pickaxe,
         glider: m.glider,
         teamId: pTeam,
-        x: isTriad ? spawnBase.cx : 0,
-        y: isTriad ? 0 : 85,
-        z: isTriad ? spawnBase.cz : 0,
+        x: isTriad ? spawnBase.cx : isCity ? cityX : 0,
+        y: isTriad ? 0 : isCity ? 18 : 85,
+        z: isTriad ? spawnBase.cz : isCity ? cityZ : 0,
         vx: 0,
         vy: 0,
         vz: 0,
@@ -344,7 +358,7 @@ function launchMatchFromEntries(io: SocketIOServer, mode: string, entries: Queue
         pitch: 0,
         crouch: 0,
         gl: false,
-        bus: !isTriad,
+        bus: !isTriad && !isCity,
         wet: false,
         mob: false,
         down: false,
@@ -385,6 +399,7 @@ function launchMatchFromEntries(io: SocketIOServer, mode: string, entries: Queue
     destroyedTrees: new Set(),
     builds: new Map(),
     ended: false,
+    cityStorm,
     triadBotKills: isTriad ? Array(botCount).fill(0) : undefined,
     triadBotNames: isTriad ? Array(botCount).fill('') : undefined,
     respawnTimers: isTriad ? new Set() : undefined,
@@ -399,6 +414,7 @@ function launchMatchFromEntries(io: SocketIOServer, mode: string, entries: Queue
     botCount,
     isPrivate,
     privateCode,
+    cityStorm,
     startedAt: match.startedAt,
     players: Array.from(players.values()),
   });
@@ -663,9 +679,10 @@ async function startServer() {
     });
 
     // Matchmaking & Launching
-    socket.on('match:queue', (data: { mode?: string; targetTotal?: number; privateMatch?: boolean }) => {
-      const mode = data?.mode === 'duo' ? 'duo' : data?.mode === 'triad' ? 'triad' : 'solo';
+    socket.on('match:queue', (data: { mode?: string; targetTotal?: number; privateMatch?: boolean; storm?: boolean }) => {
+      const mode = data?.mode === 'duo' ? 'duo' : data?.mode === 'triad' ? 'triad' : data?.mode === 'city' ? 'city' : 'solo';
       const targetTotal = mode === 'triad' ? 3 : clampNum(data?.targetTotal, 4, 61, 31);
+      const cityStorm = data?.storm !== false;
       const partyCode = socketToParty.get(socket.id);
       const p = partyCode ? parties.get(partyCode) : ensureSoloParty(socket);
       if (!p) return;
@@ -676,6 +693,7 @@ async function startServer() {
         partyCode: p.code,
         mode,
         targetTotal,
+        cityStorm,
         members,
         joinedAt: Date.now(),
       };
@@ -1109,7 +1127,7 @@ async function startServer() {
       const match = matchId ? matches.get(matchId) : null;
       if (!match) return;
       const elapsed = (Date.now() - match.startedAt) / 1000;
-      const stormRadius = match.mode === 'triad' ? 9999 : elapsed < 60 ? 420 : Math.max(15, 420 - (elapsed - 60) * (405 / 320));
+      const stormRadius = computeStormRadius(match, elapsed);
       socket.emit('match:fullSync', {
         matchId: match.id,
         hostId: match.hostId,
@@ -1146,7 +1164,7 @@ async function startServer() {
       if (match.players.size === 0) continue;
       const elapsed = (now - match.startedAt) / 1000;
       const isTriad = match.mode === 'triad';
-      const stormRadius = isTriad ? 9999 : elapsed < 60 ? 420 : Math.max(15, 420 - (elapsed - 60) * (405 / 320));
+      const stormRadius = computeStormRadius(match, elapsed);
       if (isTriad && !match.ended && elapsed >= 480) {
         finishTriadMatch(io, match, null, 'time');
       }

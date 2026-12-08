@@ -65,6 +65,7 @@ export interface NetMatchStartPayload {
   botCount: number;
   isPrivate: boolean;
   privateCode?: string;
+  cityStorm?: boolean;
   startedAt: number;
   players: NetMatchPlayer[];
 }
@@ -169,8 +170,8 @@ export class NetClient {
     this.socket.emit('party:inviteOnline', { toUid, fromName, fromMrId, roomCode });
   }
 
-  queueMatch(mode: string, targetTotal: number, privateMatch = false) {
-    this.socket.emit('match:queue', { mode, targetTotal, privateMatch });
+  queueMatch(mode: string, targetTotal: number, privateMatch = false, storm = true) {
+    this.socket.emit('match:queue', { mode, targetTotal, privateMatch, storm });
   }
 
   cancelQueue() {

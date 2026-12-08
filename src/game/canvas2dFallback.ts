@@ -105,6 +105,7 @@ export interface Canvas2DMatchState {
   tracers: Array<{ ax: number; ay?: number; az: number; bx: number; by?: number; bz: number; ttl: number; col: string }>;
   bus: { x: number; y?: number; z: number; dx: number; dz: number; done: number };
   triad?: Canvas2DTriadState;
+  city?: { active: boolean; cx: number; cz: number; limit: number; stormOn: boolean };
 }
 
 export interface Canvas2DTriadState {
@@ -120,17 +121,28 @@ function hexCss(n: number): string {
   return '#' + (n >>> 0).toString(16).padStart(6, '0').slice(-6);
 }
 
+const _shadeCache = new Map<string, string>();
 function shadeHex(n: number, mul: number, fogR = 194, fogG = 227, fogB = 251, fogAmt = 0): string {
-  let r = Math.min(255, Math.max(0, ((n >> 16) & 255) * mul));
-  let g = Math.min(255, Math.max(0, ((n >> 8) & 255) * mul));
-  let b = Math.min(255, Math.max(0, (n & 255) * mul));
-  if (fogAmt > 0.005) {
-    const inv = 1 - fogAmt;
-    r = r * inv + fogR * fogAmt;
-    g = g * inv + fogG * fogAmt;
-    b = b * inv + fogB * fogAmt;
+  const mQ = Math.round(mul * 32);
+  const fQ = fogAmt > 0.005 ? Math.round(fogAmt * 24) : 0;
+  const key = fQ === 0 ? `${n & 0xffffff}_${mQ}_0` : `${n & 0xffffff}_${mQ}_${fQ}_${fogR}_${fogG}_${fogB}`;
+  const cached = _shadeCache.get(key);
+  if (cached) return cached;
+  if (_shadeCache.size > 1400) _shadeCache.clear();
+  const mulVal = mQ / 32;
+  const fogVal = fQ / 24;
+  let r = Math.min(255, Math.max(0, ((n >> 16) & 255) * mulVal));
+  let g = Math.min(255, Math.max(0, ((n >> 8) & 255) * mulVal));
+  let b = Math.min(255, Math.max(0, (n & 255) * mulVal));
+  if (fogVal > 0) {
+    const inv = 1 - fogVal;
+    r = r * inv + fogR * fogVal;
+    g = g * inv + fogG * fogVal;
+    b = b * inv + fogB * fogVal;
   }
-  return `rgb(${r | 0},${g | 0},${b | 0})`;
+  const res = `rgb(${r | 0},${g | 0},${b | 0})`;
+  _shadeCache.set(key, res);
+  return res;
 }
 
 export function detectWebGLSupport(): boolean {
@@ -294,8 +306,20 @@ export class Canvas2DFallback {
   private _tGridY = new Float32Array(225);
   private _tGridZ = new Float32Array(225);
   private _tGridH = new Float32Array(225);
+  private _tQuadsPool: TerrainQuad[] = Array.from({ length: 225 }, () => ({
+    depth: 0,
+    ax: 0, ay: 0, az: 0,
+    bx: 0, by: 0, bz: 0,
+    cx: 0, cy: 0, cz: 0,
+    dx: 0, dy: 0, dz: 0,
+    col: '#000',
+  }));
   private _tQuads: TerrainQuad[] = [];
   private _items: DrawItem3D[] = [];
+  private _skyGrad: CanvasGradient | null = null;
+  private _skyKey = '';
+  private _seaGrad: CanvasGradient | null = null;
+  private _seaKey = '';
   private _fogR = 194;
   private _fogG = 227;
   private _fogB = 251;
@@ -781,6 +805,7 @@ export class Canvas2DFallback {
     const w = this.width;
     const h = this.height;
     const isTriad = st.mode === 'triad';
+    const isCity = st.mode === 'city';
 
     const g = ctx.createLinearGradient(0, 0, 0, h);
     g.addColorStop(0, isTriad ? '#1d4ed8' : st.skyTop);
@@ -793,53 +818,53 @@ export class Canvas2DFallback {
       // Sun
       ctx.fillStyle = 'rgba(255, 245, 180, 0.92)';
       ctx.beginPath();
-      ctx.arc(w * 0.78, h * 0.22, Math.min(36, w * 0.05), 0, Math.PI * 2);
+      ctx.arc(w * 0.78, h * 0.18, Math.min(34, w * 0.045), 0, Math.PI * 2);
       ctx.fill();
 
-      // Distant perimeter energy barrier arc
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.ellipse(w * 0.5, h * 0.62, w * 0.49, h * 0.22, 0, Math.PI, Math.PI * 2);
-      ctx.stroke();
-
-      // Green grass circular arena
-      const grassG = ctx.createLinearGradient(0, h * 0.56, 0, h);
-      grassG.addColorStop(0, '#38a123');
-      grassG.addColorStop(0.4, '#48bb22');
-      grassG.addColorStop(1, '#52c42b');
+      // Overhead green grass circular arena
+      const grassG = ctx.createLinearGradient(0, h * 0.36, 0, h);
+      grassG.addColorStop(0, '#3ab025');
+      grassG.addColorStop(0.5, '#47bf2c');
+      grassG.addColorStop(1, '#39a122');
       ctx.fillStyle = grassG;
       ctx.beginPath();
-      ctx.ellipse(w * 0.5, h * 0.72, w * 0.49, h * 0.27, 0, 0, Math.PI * 2);
+      ctx.ellipse(w * 0.5, h * 0.67, w * 0.46, h * 0.3, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#67e8f9';
       ctx.lineWidth = 3.5;
       ctx.stroke();
 
-      // 3 Colored Bases in perspective
-      // Base 0 (Yellow)
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(w * 0.2, h * 0.54, w * 0.12, h * 0.08);
-      ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(w * 0.2, h * 0.54, w * 0.12, h * 0.08);
-      // Base 1 (Cyan)
-      ctx.fillStyle = '#06b6d4';
-      ctx.fillRect(w * 0.44, h * 0.5, w * 0.12, h * 0.07);
-      ctx.strokeStyle = '#67e8f9';
-      ctx.strokeRect(w * 0.44, h * 0.5, w * 0.12, h * 0.07);
-      // Base 2 (Red)
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(w * 0.68, h * 0.54, w * 0.12, h * 0.08);
-      ctx.strokeStyle = '#fca5a5';
-      ctx.strokeRect(w * 0.68, h * 0.54, w * 0.12, h * 0.08);
-
-      // Jump pads
-      ctx.fillStyle = '#22d3ee';
-      ctx.beginPath();
-      ctx.ellipse(w * 0.34, h * 0.63, 16, 7, 0, 0, Math.PI * 2);
-      ctx.ellipse(w * 0.66, h * 0.63, 16, 7, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // 3 enclosed house bases around the green grass circle (no jump pads, no middle boxes)
+      const drawLobbyHouse = (bx: number, by: number, bw: number, bh: number, col: string, trim: string) => {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(bx - bw * 0.52, by - bh * 0.25, bw * 1.04, bh * 0.38);
+        ctx.fillStyle = col;
+        ctx.fillRect(bx - bw * 0.5, by, bw, bh);
+        ctx.strokeStyle = trim;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx - bw * 0.5, by, bw, bh);
+        // Doorway opening facing center
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(bx - bw * 0.16, by + bh * 0.28, bw * 0.32, bh * 0.72);
+      };
+      drawLobbyHouse(w * 0.22, h * 0.55, w * 0.095, h * 0.075, '#f59e0b', '#fde047');
+      drawLobbyHouse(w * 0.5, h * 0.44, w * 0.09, h * 0.07, '#06b6d4', '#67e8f9');
+      drawLobbyHouse(w * 0.78, h * 0.55, w * 0.095, h * 0.075, '#ef4444', '#fca5a5');
+    } else if (isCity) {
+      // Stylized city skyline behind lobby character
+      const bldColors = ['#3b4d78', '#4f628f', '#2b395c', '#5b6f9e', '#36466d'];
+      const count = 11;
+      for (let i = 0; i < count; i++) {
+        const bw = w / count;
+        const bh = h * (0.14 + ((i * 37) % 15) * 0.011);
+        ctx.fillStyle = bldColors[i % bldColors.length];
+        ctx.fillRect(i * bw, h * 0.74 - bh, bw - 3, bh + h * 0.26);
+        ctx.fillStyle = 'rgba(255,235,150,0.45)';
+        for (let wy = h * 0.74 - bh + 12; wy < h * 0.68; wy += 16) {
+          ctx.fillRect(i * bw + 8, wy, Math.max(6, bw * 0.22), 8);
+          ctx.fillRect(i * bw + bw * 0.52, wy, Math.max(6, bw * 0.22), 8);
+        }
+      }
     } else {
       ctx.fillStyle = 'rgba(20,38,76,0.36)';
       ctx.beginPath();
@@ -942,28 +967,48 @@ export class Canvas2DFallback {
     this.cam3 = { x: camX, y: camY, z: camZ, rx, ry, rz, ux, uy, uz, fx, fy, fz, focal };
 
     const isTriad = Boolean(st.triad?.active);
-    this._fogR = isTriad ? 22 : 194;
-    this._fogG = isTriad ? 46 : 227;
-    this._fogB = isTriad ? 108 : 251;
-    this._fogFar = isTriad ? 135 : 112;
+    const isCity = Boolean(st.city?.active);
+    const stormCx = isCity ? st.city!.cx : 0;
+    const stormCz = isCity ? st.city!.cz : 0;
+    const stormEnabled = !isTriad && st.stormR < 4000 && (!isCity || Boolean(st.city?.stormOn));
+
+    this._fogR = isTriad ? 186 : 194;
+    this._fogG = isTriad ? 230 : 227;
+    this._fogB = isTriad ? 253 : 251;
+    this._fogFar = isTriad ? 145 : 112;
 
     ctx.save();
     ctx.setTransform(this.pr, 0, 0, this.pr, 0, 0);
 
-    // 1. Sky + horizon + ocean/coliseum backdrop
+    // 1. Sky + horizon + ocean/grass backdrop (cached gradients)
     const horizY = Math.max(-h * 0.6, Math.min(h * 1.6, h * 0.5 + (sp / Math.max(0.25, cp)) * focal));
-    const skyG = ctx.createLinearGradient(0, 0, 0, Math.max(40, horizY));
-    skyG.addColorStop(0, isTriad ? '#1d4ed8' : st.skyTop || '#1650c4');
-    skyG.addColorStop(0.55, isTriad ? '#38bdf8' : st.skyMid || '#3d98ee');
-    skyG.addColorStop(1, isTriad ? '#bae6fd' : st.skyHoriz || '#c2e3fb');
-    ctx.fillStyle = skyG;
+    const hQ = Math.round(Math.max(40, horizY) / 4) * 4;
+    const skyTop = isTriad ? '#1d4ed8' : st.skyTop || '#1650c4';
+    const skyMid = isTriad ? '#38bdf8' : st.skyMid || '#3d98ee';
+    const skyHoriz = isTriad ? '#bae6fd' : st.skyHoriz || '#c2e3fb';
+    const sKey = `${w}_${hQ}_${skyTop}_${skyMid}_${skyHoriz}`;
+    if (!this._skyGrad || this._skyKey !== sKey) {
+      this._skyKey = sKey;
+      const g = ctx.createLinearGradient(0, 0, 0, hQ);
+      g.addColorStop(0, skyTop);
+      g.addColorStop(0.55, skyMid);
+      g.addColorStop(1, skyHoriz);
+      this._skyGrad = g;
+    }
+    ctx.fillStyle = this._skyGrad;
     ctx.fillRect(0, 0, w, h);
 
     if (horizY < h) {
-      const seaG = ctx.createLinearGradient(0, Math.max(0, horizY), 0, h);
-      seaG.addColorStop(0, isTriad ? '#121b38' : '#2a7bb3');
-      seaG.addColorStop(1, isTriad ? '#090e22' : '#14446b');
-      ctx.fillStyle = seaG;
+      const seaY0 = Math.round(Math.max(0, horizY) / 4) * 4;
+      const seaKey = `${h}_${seaY0}_${isTriad ? 1 : 0}`;
+      if (!this._seaGrad || this._seaKey !== seaKey) {
+        this._seaKey = seaKey;
+        const sg = ctx.createLinearGradient(0, seaY0, 0, h);
+        sg.addColorStop(0, isTriad ? '#318e24' : '#2a7bb3');
+        sg.addColorStop(1, isTriad ? '#1f5e16' : '#14446b');
+        this._seaGrad = sg;
+      }
+      ctx.fillStyle = this._seaGrad;
       ctx.fillRect(0, Math.max(0, horizY), w, h - Math.max(0, horizY));
     }
 
@@ -974,16 +1019,16 @@ export class Canvas2DFallback {
       const sunCy = ux * 0.45 + uy * 0.85 + uz * 0.26;
       const sx = w * 0.5 + (sunCx / sunDot) * focal;
       const syS = h * 0.5 - (sunCy / sunDot) * focal;
-      ctx.fillStyle = isTriad ? 'rgba(130,225,255,0.65)' : 'rgba(255,245,195,0.88)';
+      ctx.fillStyle = 'rgba(255,245,195,0.88)';
       ctx.beginPath();
       ctx.arc(sx, syS, 28, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 2. Local 3D Terrain Grid (or Coliseum Grid for Arena Tríada)
-    const STEP = isTriad ? 10 : player.bus ? 24 : 13;
-    const GRID = 15; // 15x15 vertices => 14x14 = 196 quads
-    const HALF = 7;
+    // 2. Local 3D Terrain Grid
+    const STEP = isTriad ? 13 : player.bus ? 26 : 16;
+    const GRID = 13; // 13x13 vertices => 12x12 = 144 quads max for fast 60 FPS
+    const HALF = 6;
     const gx0 = Math.floor(camX / STEP) * STEP;
     const gz0 = Math.floor(camZ / STEP) * STEP;
     const snowX = st.snowZone?.ok ? (st.snowZone.x ?? 1e5) : 1e5;
@@ -1005,6 +1050,7 @@ export class Canvas2DFallback {
 
     const quads = this._tQuads;
     quads.length = 0;
+    let qIdx = 0;
     for (let iz = 0; iz < GRID - 1; iz++) {
       for (let ix = 0; ix < GRID - 1; ix++) {
         const k0 = iz * GRID + ix;
@@ -1021,19 +1067,22 @@ export class Canvas2DFallback {
         if (dCamZ < -STEP * 1.4) continue;
 
         if (isTriad) {
-          if (Math.hypot(mx, mz) > 76) continue;
-          const distCenter = Math.hypot(mx, mz);
+          if (Math.hypot(mx, mz) > 77) continue;
           const check = ((Math.floor(mx / STEP) + Math.floor(mz / STEP)) & 1) === 1;
-          const tileHex = distCenter < 18 ? (check ? 0x48b62c : 0x3ea624) : check ? 0x3cb430 : 0x32a028;
-          const fogAmt = Math.max(0, Math.min(0.24, (dCamZ - 55) / 85));
-          quads.push({
-            depth: dCamZ,
-            ax, ay, az,
-            bx, by, bz,
-            cx: cx_, cy: cy_, cz: cz_,
-            dx: dx_, dy: dy_, dz: dz_,
-            col: shadeHex(tileHex, 1, 186, 230, 253, fogAmt),
-          });
+          const tileHex = check ? 0x48be2d : 0x3eb025;
+          const fogAmt = Math.max(0, Math.min(0.22, (dCamZ - 65) / 90));
+          const q = this._tQuadsPool[qIdx++];
+          q.depth = dCamZ;
+          q.ax = ax; q.ay = ay; q.az = az;
+          q.bx = bx; q.by = by; q.bz = bz;
+          q.cx = cx_; q.cy = cy_; q.cz = cz_;
+          q.dx = dx_; q.dy = dy_; q.dz = dz_;
+          q.col = shadeHex(tileHex, 1, 186, 230, 253, fogAmt);
+          quads.push(q);
+          continue;
+        }
+
+        if (isCity && (Math.abs(mx - stormCx) > st.city!.limit + 14 || Math.abs(mz - stormCz) > st.city!.limit + 14)) {
           continue;
         }
 
@@ -1043,7 +1092,7 @@ export class Canvas2DFallback {
         let baseHex = 0x5aa83c;
         if (avgH < -0.22) baseHex = 0x2273a6;
         else if (avgH < 1.35) baseHex = 0xe3cf8e;
-        else if (Math.hypot(mx - snowX, mz - snowZ) < 92) baseHex = 0xeaf4fc;
+        else if (!isCity && Math.hypot(mx - snowX, mz - snowZ) < 92) baseHex = 0xeaf4fc;
         else if (cities.some(([cX, cZ, cR]) => Math.abs(mx - cX) <= cR && Math.abs(mz - cZ) <= cR)) baseHex = 0x9aa0aa;
         else if (avgH > 26) baseHex = 0xeaf2f8;
         else if (avgH > 13.5) baseHex = 0x8f8b80;
@@ -1051,34 +1100,34 @@ export class Canvas2DFallback {
 
         const slopeShade = 1 + Math.max(-0.22, Math.min(0.22, (ay - cy_) * 0.036));
         const fogAmt = Math.max(0, Math.min(0.62, (dCamZ - 48) / 68));
-        const outStorm = Math.hypot(mx, mz) > st.stormR;
-        const col = shadeHex(outStorm ? 0x6b3fa0 : baseHex, slopeShade, this._fogR, this._fogG, this._fogB, fogAmt);
-        quads.push({
-          depth: dCamZ,
-          ax, ay, az,
-          bx, by, bz,
-          cx: cx_, cy: cy_, cz: cz_,
-          dx: dx_, dy: dy_, dz: dz_,
-          col,
-        });
+        const outStorm = stormEnabled && Math.hypot(mx - stormCx, mz - stormCz) > st.stormR;
+        const q = this._tQuadsPool[qIdx++];
+        q.depth = dCamZ;
+        q.ax = ax; q.ay = ay; q.az = az;
+        q.bx = bx; q.by = by; q.bz = bz;
+        q.cx = cx_; q.cy = cy_; q.cz = cz_;
+        q.dx = dx_; q.dy = dy_; q.dz = dz_;
+        q.col = shadeHex(outStorm ? 0x6b3fa0 : baseHex, slopeShade, this._fogR, this._fogG, this._fogB, fogAmt);
+        quads.push(q);
       }
     }
     quads.sort((a, b) => b.depth - a.depth);
-    const tileStroke = isTriad ? 'rgba(92,225,255,0.22)' : 'rgba(0,0,0,0.05)';
     for (let i = 0; i < quads.length; i++) {
       const q = quads[i];
-      this.drawQuadW(q.ax, q.ay, q.az, q.bx, q.by, q.bz, q.cx, q.cy, q.cz, q.dx, q.dy, q.dz, q.col, tileStroke, isTriad ? 1 : 0.5);
+      this.drawQuadW(q.ax, q.ay, q.az, q.bx, q.by, q.bz, q.cx, q.cy, q.cz, q.dx, q.dy, q.dz, q.col);
     }
 
-    if (isTriad && st.triad) {
-      // Circular coliseum translucent energy perimeter barrier
-      const segs = 24;
-      for (let s = 0; s < segs; s++) {
-        const a0 = (s / segs) * Math.PI * 2;
-        const a1 = ((s + 1) / segs) * Math.PI * 2;
-        const x0 = Math.cos(a0) * 75, z0 = Math.sin(a0) * 75;
-        const x1 = Math.cos(a1) * 75, z1 = Math.sin(a1) * 75;
-        this.drawQuadW(x0, 0, z0, x1, 0, z1, x1, 14, z1, x0, 14, z0, 'rgba(56,189,248,0.22)', 'rgba(125,211,252,0.45)', 1);
+    if (isCity && st.city) {
+      const lim = st.city.limit;
+      const nearX = Math.min(Math.abs(camX - (stormCx - lim)), Math.abs(camX - (stormCx + lim)));
+      const nearZ = Math.min(Math.abs(camZ - (stormCz - lim)), Math.abs(camZ - (stormCz + lim)));
+      if (Math.min(nearX, nearZ) < 42) {
+        const y0 = 0, y1 = 14;
+        const x0 = stormCx - lim, x1 = stormCx + lim, z0 = stormCz - lim, z1 = stormCz + lim;
+        this.drawQuadW(x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, 'rgba(56,189,248,0.12)', 'rgba(125,211,252,0.35)', 1);
+        this.drawQuadW(x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, 'rgba(56,189,248,0.12)', 'rgba(125,211,252,0.35)', 1);
+        this.drawQuadW(x1, y0, z1, x0, y0, z1, x0, y1, z1, x1, y1, z1, 'rgba(56,189,248,0.12)', 'rgba(125,211,252,0.35)', 1);
+        this.drawQuadW(x0, y0, z1, x0, y0, z0, x0, y1, z0, x0, y1, z1, 'rgba(56,189,248,0.12)', 'rgba(125,211,252,0.35)', 1);
       }
     }
 
@@ -1088,6 +1137,7 @@ export class Canvas2DFallback {
     const maxDist = player.bus ? 210 : 105;
 
     const addObj = (kind: number, idx: number, ox: number, oy: number, oz: number, radius = 4) => {
+      if (isCity && (Math.abs(ox - stormCx) > st.city!.limit + 12 || Math.abs(oz - stormCz) > st.city!.limit + 12)) return;
       const dx = ox - camX;
       const dy = oy - camY;
       const dz = oz - camZ;
@@ -1128,41 +1178,31 @@ export class Canvas2DFallback {
         if (v.dead) continue;
         addObj(6, i, v.x, v.y ?? heightAt(v.x, v.z), v.z, 4);
       }
-      for (let i = 0; i < st.minis.length; i++) {
-        const m = st.minis[i];
-        if (m.dead) continue;
-        addObj(8, i, m.x, m.y ?? heightAt(m.x, m.z), m.z, 1.5);
-      }
-      if (st.snowman && !st.snowman.dead) {
-        addObj(9, 0, st.snowman.x, st.snowman.y ?? heightAt(st.snowman.x, st.snowman.z), st.snowman.z, 4);
-      }
-      for (let i = 0; i < st.drops.length; i++) {
-        const d = st.drops[i];
-        if (d.taken) continue;
-        addObj(11, i, d.x, d.y ?? heightAt(d.x, d.z), d.z, 4);
-      }
-      if (st.hammer && !st.hammer.taken) {
-        addObj(12, 0, st.hammer.x, st.hammer.y ?? heightAt(st.hammer.x, st.hammer.z), st.hammer.z, 3);
-      }
-      if (!st.bus.done) {
-        addObj(15, 0, st.bus.x, st.bus.y ?? 135, st.bus.z, 12);
+      if (!isCity) {
+        for (let i = 0; i < st.minis.length; i++) {
+          const m = st.minis[i];
+          if (m.dead) continue;
+          addObj(8, i, m.x, m.y ?? heightAt(m.x, m.z), m.z, 1.5);
+        }
+        if (st.snowman && !st.snowman.dead) {
+          addObj(9, 0, st.snowman.x, st.snowman.y ?? heightAt(st.snowman.x, st.snowman.z), st.snowman.z, 4);
+        }
+        for (let i = 0; i < st.drops.length; i++) {
+          const d = st.drops[i];
+          if (d.taken) continue;
+          addObj(11, i, d.x, d.y ?? heightAt(d.x, d.z), d.z, 4);
+        }
+        if (st.hammer && !st.hammer.taken) {
+          addObj(12, 0, st.hammer.x, st.hammer.y ?? heightAt(st.hammer.x, st.hammer.z), st.hammer.z, 3);
+        }
+        if (!st.bus.done) {
+          addObj(15, 0, st.bus.x, st.bus.y ?? 135, st.bus.z, 12);
+        }
       }
     } else if (st.triad) {
-      for (let i = 0; i < st.triad.covers.length; i++) {
-        const c = st.triad.covers[i];
-        addObj(17, i, c.x, c.y, c.z, Math.max(c.hx, c.hz) + 4);
-      }
-      for (let i = 0; i < st.triad.ramps.length; i++) {
-        const r = st.triad.ramps[i];
-        addObj(18, i, r.x, r.y + r.h * 0.5, r.z, r.len);
-      }
-      for (let i = 0; i < st.triad.pads.length; i++) {
-        const p = st.triad.pads[i];
-        addObj(19, i, p.x, p.y, p.z, 3);
-      }
       for (let i = 0; i < st.triad.bases.length; i++) {
         const b = st.triad.bases[i];
-        addObj(20, i, b.cx, 2.2, b.cz, 10);
+        addObj(20, i, b.cx, 2.3, b.cz, 12);
       }
     }
 
@@ -1222,10 +1262,10 @@ export class Canvas2DFallback {
         case 1: {
           const t = st.trees[it.idx];
           const ty = heightAt(t[0], t[1]);
-          this.drawGroundShadow(t[0], ty, t[1], 1.65);
+          if (it.depth < 28) this.drawGroundShadow(t[0], ty, t[1], 1.65);
           this.drawBox3D(t[0], ty + 1.45, t[1], 0.35, 1.45, 0.35, 0, 0x6b4423);
-          this.drawBox3D(t[0], ty + 3.7, t[1], 1.8, 1.3, 1.8, 0.2, 0x2a8631, 'rgba(0,0,0,0.16)');
-          this.drawBox3D(t[0], ty + 5.15, t[1], 1.2, 0.95, 1.2, 0.5, 0x4db543, 'rgba(0,0,0,0.1)');
+          this.drawBox3D(t[0], ty + 3.7, t[1], 1.8, 1.3, 1.8, 0.2, 0x2a8631, it.depth < 34 ? 'rgba(0,0,0,0.16)' : undefined);
+          this.drawBox3D(t[0], ty + 5.15, t[1], 1.2, 0.95, 1.2, 0.5, 0x4db543);
           break;
         }
         case 2: {
@@ -1264,7 +1304,7 @@ export class Canvas2DFallback {
         case 4: {
           const c = st.chests[it.idx];
           const cy_ = c.y ?? heightAt(c.x, c.z);
-          this.drawGroundShadow(c.x, cy_, c.z, 0.85);
+          if (it.depth < 26) this.drawGroundShadow(c.x, cy_, c.z, 0.85);
           this.drawBox3D(c.x, cy_ + 0.45, c.z, 0.7, 0.45, 0.5, 0, c.open ? 0x6de8ff : 0xffc830, '#4a2b00');
           if (!c.open) {
             this.drawLineW(c.x, cy_ + 0.9, c.z, c.x, cy_ + 7.5, c.z, 'rgba(255,220,75,0.45)', 3);
@@ -1275,7 +1315,7 @@ export class Canvas2DFallback {
           const l = st.loot[it.idx];
           const gy = l.y ?? heightAt(l.x, l.z);
           const ly = gy + 0.75 + Math.sin(st.T * 3 + l.x) * 0.14;
-          this.drawGroundShadow(l.x, gy, l.z, 0.55);
+          if (it.depth < 24) this.drawGroundShadow(l.x, gy, l.z, 0.55);
           const colHex = l.t < 5 ? parseInt((RAR_COLS[l.rarity || 0] || '#aeb4bf').slice(1), 16) : l.t === 5 ? 0xf5f5f5 : 0x40d8ff;
           this.drawBox3D(l.x, ly, l.z, 0.42, 0.24, 0.24, st.T * 1.5, colHex, '#111');
           this.drawLineW(l.x, ly - 0.6, l.z, l.x, ly + 4.5, l.z, hexCss(colHex) + '55', 2);
@@ -1285,7 +1325,7 @@ export class Canvas2DFallback {
           const v = st.vehicles[it.idx];
           const vy = v.y ?? heightAt(v.x, v.z);
           const vCol = v.k === 'sport' ? 0xd62828 : v.k === 'hyper' ? 0xf2b705 : v.k === 'hover' ? 0x4b86c4 : 0x555b66;
-          this.drawGroundShadow(v.x, vy, v.z, 2.0);
+          if (it.depth < 28) this.drawGroundShadow(v.x, vy, v.z, 2.0);
           const cy = Math.cos(v.yaw), sy = Math.sin(v.yaw);
           for (const sx of [-1.02, 1.02]) {
             for (const sz of [-1.25, 1.25]) {
@@ -1422,37 +1462,45 @@ export class Canvas2DFallback {
         case 20: {
           const b = st.triad!.bases[it.idx];
           const yaw = Math.atan2(b.fx, b.fz);
-          // Back wall, left wall, right wall, roof, pedestal, and one-way energy barrier
-          this.drawBox3D(b.cx - b.fx * 5, 2.2, b.cz - b.fz * 5, 5.1, 2.2, 0.25, yaw, b.color, '#ffffff');
-          this.drawBox3D(b.cx - b.rx * 5, 2.2, b.cz - b.rz * 5, 0.25, 2.2, 5.1, yaw, b.color, '#ffffff');
-          this.drawBox3D(b.cx + b.rx * 5, 2.2, b.cz + b.rz * 5, 0.25, 2.2, 5.1, yaw, b.color, '#ffffff');
-          this.drawBox3D(b.cx, 4.5, b.cz, 5.1, 0.2, 5.1, yaw, 0x16244f, '#7ee8ff');
-          // Armería pedestal inside base
-          this.drawBox3D(b.cx - b.fx * 2.2, 0.65, b.cz - b.fz * 2.2, 0.85, 0.65, 0.65, yaw, 0xffd23f, '#ffffff');
-          // One-way translucent energy barrier facing arena center
-          const bx = b.cx + b.fx * 5;
-          const bz = b.cz + b.fz * 5;
-          const lockCol = st.triad!.countdown > 0 ? 0xff4a5a : b.color;
-          this.drawBox3D(bx, 2.1, bz, 4.85, 2.1, 0.12, yaw, lockCol, '#ffffff', 0.34);
+          // Interior light floor
+          this.drawBox3D(b.cx, 0.04, b.cz, 5.2, 0.04, 5.2, yaw, 0xe2e8f0);
+          // Solid Back wall, Left wall, Right wall, Front doorway piers + header
+          this.drawBox3D(b.cx - b.fx * 5.2, 2.2, b.cz - b.fz * 5.2, 5.4, 2.2, 0.25, yaw, b.color, '#1e293b');
+          this.drawBox3D(b.cx - b.rx * 5.2, 2.2, b.cz - b.rz * 5.2, 0.25, 2.2, 5.4, yaw, b.color, '#1e293b');
+          this.drawBox3D(b.cx + b.rx * 5.2, 2.2, b.cz + b.rz * 5.2, 0.25, 2.2, 5.4, yaw, b.color, '#1e293b');
+          this.drawBox3D(b.cx + b.fx * 5.2 - b.rx * 3.55, 2.2, b.cz + b.fz * 5.2 - b.rz * 3.55, 1.85, 2.2, 0.25, yaw, b.color, '#1e293b');
+          this.drawBox3D(b.cx + b.fx * 5.2 + b.rx * 3.55, 2.2, b.cz + b.fz * 5.2 + b.rz * 3.55, 1.85, 2.2, 0.25, yaw, b.color, '#1e293b');
+          this.drawBox3D(b.cx + b.fx * 5.2, 3.9, b.cz + b.fz * 5.2, 1.85, 0.5, 0.25, yaw, b.color, '#1e293b');
+          // White interior ceiling + dark roof
+          this.drawBox3D(b.cx, 4.45, b.cz, 5.45, 0.14, 5.45, yaw, 0x1e293b, '#94a3b8');
+          // Back-wall Terminal + glowing weapon frames
+          this.drawBox3D(b.cx - b.fx * 4.5, 0.85, b.cz - b.fz * 4.5, 0.5, 0.85, 0.35, yaw, 0x334155, '#38bdf8');
+          for (const side of [-2.4, 2.4]) {
+            this.drawBox3D(b.cx - b.fx * 4.85 + b.rx * side, 1.9, b.cz - b.fz * 4.85 + b.rz * side, 0.65, 0.48, 0.1, yaw, 0xfbbf24, '#ffffff');
+          }
+          // Temporary doorway barrier during countdown only
+          if (st.triad!.countdown > 0) {
+            this.drawBox3D(b.cx + b.fx * 5.2, 1.7, b.cz + b.fz * 5.2, 1.8, 1.7, 0.12, yaw, 0xff4a5a, '#ffffff', 0.42);
+          }
           break;
         }
       }
     }
 
-    // 4. Nearby Storm Cylinder Curtains (BR only)
-    if (!isTriad) {
-      const distFromCenter = Math.hypot(camX, camZ);
+    // 4. Nearby Storm Cylinder Curtains
+    if (stormEnabled) {
+      const distFromCenter = Math.hypot(camX - stormCx, camZ - stormCz);
       if (Math.abs(distFromCenter - st.stormR) < 130 || distFromCenter > st.stormR) {
-        const angCenter = Math.atan2(camZ, camX);
+        const angCenter = Math.atan2(camZ - stormCz, camX - stormCx);
         const segs = 16;
         const stepA = (Math.PI * 2) / 36;
         for (let i = -segs / 2; i < segs / 2; i++) {
           const a0 = angCenter + i * stepA;
           const a1 = a0 + stepA;
-          const x0 = Math.cos(a0) * st.stormR;
-          const z0 = Math.sin(a0) * st.stormR;
-          const x1 = Math.cos(a1) * st.stormR;
-          const z1 = Math.sin(a1) * st.stormR;
+          const x0 = stormCx + Math.cos(a0) * st.stormR;
+          const z0 = stormCz + Math.sin(a0) * st.stormR;
+          const x1 = stormCx + Math.cos(a1) * st.stormR;
+          const z1 = stormCz + Math.sin(a1) * st.stormR;
           this.drawQuadW(x0, -2, z0, x1, -2, z1, x1, 95, z1, x0, 95, z0, 'rgba(155,60,255,0.22)', 'rgba(210,122,255,0.35)', 1);
         }
       }
@@ -1516,8 +1564,13 @@ export class Canvas2DFallback {
     ctx.setTransform(this.pr, 0, 0, this.pr, 0, 0);
 
     const isTriad = Boolean(st.triad?.active);
+    const isCity = Boolean(st.city?.active);
+    const stormCx = isCity ? st.city!.cx : 0;
+    const stormCz = isCity ? st.city!.cz : 0;
+    const stormEnabled = !isTriad && st.stormR < 4000 && (!isCity || Boolean(st.city?.stormOn));
+
     // Ocean / Arena backdrop
-    ctx.fillStyle = isTriad ? '#0d1530' : '#184b73';
+    ctx.fillStyle = isTriad ? '#2a8f22' : '#184b73';
     ctx.fillRect(0, 0, w, h);
 
     ctx.save();
@@ -1527,36 +1580,37 @@ export class Canvas2DFallback {
     ctx.translate(-player.x, -player.z);
 
     if (isTriad && st.triad) {
-      ctx.fillStyle = '#172347';
+      ctx.fillStyle = '#46b82d';
       ctx.strokeStyle = '#45c8ff';
-      ctx.lineWidth = 0.8;
-      ctx.fillRect(-75, -75, 150, 150);
-      ctx.strokeRect(-75, -75, 150, 150);
-      for (const c of st.triad.covers) {
-        ctx.fillStyle = hexCss(c.col);
-        ctx.fillRect(c.x - c.hx, c.z - c.hz, c.hx * 2, c.hz * 2);
-      }
-      for (const p of st.triad.pads) {
-        ctx.fillStyle = '#3ef2ff';
-        ctx.beginPath();
-        ctx.arc(p.x, p.z, 1.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(0, 0, 75, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
       for (const b of st.triad.bases) {
         ctx.save();
         ctx.translate(b.cx, b.cz);
         ctx.rotate(Math.atan2(b.fx, b.fz));
-        ctx.fillStyle = 'rgba(28,54,118,0.85)';
-        ctx.fillRect(-5, -5, 10, 10);
-        ctx.strokeStyle = '#7ee8ff';
-        ctx.lineWidth = 0.35;
-        ctx.strokeRect(-5, -5, 10, 10);
-        ctx.strokeStyle = st.triad.countdown > 0 ? '#ff4a5a' : hexCss(b.color);
-        ctx.lineWidth = 0.65;
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(-5.4, -5.4, 10.8, 10.8);
+        ctx.strokeStyle = hexCss(b.color);
+        ctx.lineWidth = 0.7;
         ctx.beginPath();
-        ctx.moveTo(-4.8, 5);
-        ctx.lineTo(4.8, 5);
+        ctx.moveTo(-1.8, 5.4);
+        ctx.lineTo(-5.4, 5.4);
+        ctx.lineTo(-5.4, -5.4);
+        ctx.lineTo(5.4, -5.4);
+        ctx.lineTo(5.4, 5.4);
+        ctx.lineTo(1.8, 5.4);
         ctx.stroke();
+        if (st.triad.countdown > 0) {
+          ctx.strokeStyle = '#ff4a5a';
+          ctx.lineWidth = 0.6;
+          ctx.beginPath();
+          ctx.moveTo(-1.8, 5.4);
+          ctx.lineTo(1.8, 5.4);
+          ctx.stroke();
+        }
         ctx.restore();
       }
     } else {
@@ -1809,18 +1863,25 @@ export class Canvas2DFallback {
       ctx.restore();
     }
 
-    // Storm perimeter (BR only)
-    if (!isTriad) {
+    // City perimeter boundary walls
+    if (isCity && st.city) {
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(stormCx - st.city.limit, stormCz - st.city.limit, st.city.limit * 2, st.city.limit * 2);
+    }
+
+    // Storm perimeter
+    if (stormEnabled) {
       ctx.strokeStyle = '#c45bff';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(0, 0, st.stormR, 0, Math.PI * 2);
+      ctx.arc(stormCx, stormCz, st.stormR, 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.fillStyle = 'rgba(110, 20, 190, 0.34)';
       ctx.beginPath();
       ctx.rect(-1200, -1200, 2400, 2400);
-      ctx.arc(0, 0, st.stormR, 0, Math.PI * 2, true);
+      ctx.arc(stormCx, stormCz, st.stormR, 0, Math.PI * 2, true);
       ctx.fill('evenodd');
     }
 

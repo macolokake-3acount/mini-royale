@@ -428,6 +428,19 @@ body.input-touch .hb-k{display:none}
 .te-card p{margin:0 0 14px;font:700 13px system-ui;color:#dbeaff}
 .te-board{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
 .te-row{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-radius:10px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);font:800 14px system-ui}
-.te-row.me{border-color:#ffe14a;background:rgba(255,225,74,.18)}
+.te-row.me,.te-row.top{border-color:#ffe14a;background:rgba(255,225,74,.18)}
 .te-btns{display:flex;flex-direction:column;gap:8px}
-@media(max-width:650px){.th-bar{gap:6px;padding:5px 8px}.th-p{padding:3px 6px;font-size:11px}.tl-slot-row{grid-template-columns:repeat(2,1fr)}}
+.md-toggle-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.md-toggle{border:1px solid rgba(255,255,255,.28);border-radius:8px;padding:8px 10px;background:rgba(12,32,88,.72);color:#cfe4ff;font:800 12px/1.2 system-ui,sans-serif;cursor:pointer;transition:background .12s,border-color .12s,color .12s}
+.md-toggle:hover{border-color:#7ee8ff;color:#fff}
+.md-toggle.on{background:#ffe14a;color:#111524;border-color:#fff;font-weight:900}
+.th-chip{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:4px 9px;font:800 12px system-ui,sans-serif;white-space:nowrap}
+.th-chip i{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
+.th-chip.me{border-color:#ffe14a;background:rgba(255,225,74,.2)}
+.th-chip b{font-size:15px;color:#5ce1ff}
+.th-chip.me b{color:#ffe14a}
+.tl-grid{display:flex;flex-direction:column;gap:6px}
+.tl-wpn{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;border:1px solid rgba(255,255,255,.2);border-radius:8px;padding:8px 10px;background:rgba(12,32,88,.72);color:#fff;font:800 12px/1.2 system-ui,sans-serif;cursor:pointer;text-align:left}
+.tl-wpn:hover{border-color:#7ee8ff;background:rgba(26,64,158,.92)}
+.tl-wpn small{font-size:10px;color:#bfe5ff;opacity:.9}
+@media(max-width:650px){.th-bar{gap:6px;padding:5px 8px}.th-p,.th-chip{padding:3px 6px;font-size:11px}.tl-slot-row{grid-template-columns:repeat(2,1fr)}}
