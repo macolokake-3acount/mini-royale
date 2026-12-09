@@ -275,13 +275,13 @@ export default function App() {
           JUGAR
         </button>
         <button type="button" data-t="lock">
-          TAQUILLA
+          VESTUARIO
         </button>
         <button type="button" data-t="shop">
           TIENDA
         </button>
         <button type="button" data-t="mis">
-          MISIONES<i id="mbd" />
+          DESAFÍOS<i id="mbd" />
         </button>
         <button type="button" data-t="pase">
           PASE<i id="pbd" />
@@ -433,7 +433,7 @@ export default function App() {
 
               <button type="button" className="md-card mb" data-m="duo">
                 <img
-                  src="/assets/aistudio/Gemini_Generated_Image_tkzis9tkzis9tkzi_c3272266.jpeg"
+                  src="/assets/aistudio/image_0005b8c7.png"
                   alt="Battle Royale Dúos"
                 />
                 <div className="md-card-grad" />

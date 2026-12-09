@@ -153,12 +153,185 @@ function isInsideTriadBase(x: number, y: number, z: number, baseIdx: number): bo
   return Math.abs(lx) <= 6.2 && Math.abs(lz) <= 5.2 && y >= -1 && y <= 5.5;
 }
 
-function computeStormRadius(match: MatchRoom, elapsed: number): number {
-  if (match.mode === 'triad' || (match.mode === 'city' && match.cityStorm === false)) return 9999;
-  if (match.mode === 'city') {
-    return elapsed < 15 ? 135 : Math.max(14, 135 - (elapsed - 15) * (121 / 140));
+function computeStormDetails(match: MatchRoom, elapsed: number): {
+  r: number;
+  cx: number;
+  cz: number;
+  nextR: number;
+  nextCx: number;
+  nextCz: number;
+  phase: number;
+  isMoving: boolean;
+  dps: number;
+} {
+  if (match.mode === 'triad' || (match.mode === 'city' && match.cityStorm === false)) {
+    return { r: 9999, cx: 0, cz: 0, nextR: 9999, nextCx: 0, nextCz: 0, phase: 0, isMoving: false, dps: 0 };
   }
-  return elapsed < 60 ? 420 : Math.max(15, 420 - (elapsed - 60) * (405 / 320));
+  if (match.mode === 'city') {
+    const cx = 110, cz = 180; // Ciudad Lula coordinates
+    if (elapsed < 15) {
+      return { r: 135, cx, cz, nextR: 65, nextCx: cx, nextCz: cz, phase: 1, isMoving: false, dps: 2 };
+    }
+    const t = elapsed - 15;
+    if (t < 55) {
+      const u = t / 55;
+      return { r: 135 - u * 70, cx, cz, nextR: 65, nextCx: cx, nextCz: cz, phase: 1, isMoving: false, dps: 2 };
+    }
+    // Moving zone across city
+    const u2 = Math.min(1, (t - 55) / 60);
+    const mCx = cx + Math.sin(match.seed || 1) * 22 * u2;
+    const mCz = cz + Math.cos(match.seed || 1) * 22 * u2;
+    const r = Math.max(12, 65 - u2 * 53);
+    return { r, cx: mCx, cz: mCz, nextR: 12, nextCx: mCx, nextCz: mCz, phase: 5, isMoving: true, dps: 8 };
+  }
+
+  // Battle Royale deterministic moving phases
+  const pr = (k: number) => {
+    const x = Math.sin((match.seed || 20260403) * 0.13 + k * 17.17) * 10000;
+    return x - Math.floor(x);
+  };
+  const C0 = { cx: 0, cz: 0, r: 460 };
+  const a1 = pr(1) * 6.283, d1 = pr(2) * (460 - 280) * 0.72;
+  const C1 = { cx: Math.cos(a1) * d1, cz: Math.sin(a1) * d1, r: 280 };
+  const a2 = pr(3) * 6.283, d2 = pr(4) * (280 - 180) * 0.72;
+  const C2 = { cx: C1.cx + Math.cos(a2) * d2, cz: C1.cz + Math.sin(a2) * d2, r: 180 };
+  const a3 = pr(5) * 6.283, d3 = pr(6) * (180 - 110) * 0.72;
+  const C3 = { cx: C2.cx + Math.cos(a3) * d3, cz: C2.cz + Math.sin(a3) * d3, r: 110 };
+  const a4 = pr(7) * 6.283, d4 = pr(8) * (110 - 65) * 0.72;
+  const C4 = { cx: C3.cx + Math.cos(a4) * d4, cz: C3.cz + Math.sin(a4) * d4, r: 65 };
+
+  // Phase 5: ZONA MÓVIL 1 (generated partially/totally outside C4)
+  const a5 = pr(9) * 6.283, d5 = 65 + pr(10) * 25;
+  const C5 = { cx: C4.cx + Math.cos(a5) * d5, cz: C4.cz + Math.sin(a5) * d5, r: 38 };
+
+  // Phase 6: ZONA MÓVIL 2 (moves further across storm)
+  const a6 = pr(11) * 6.283, d6 = 38 + pr(12) * 22;
+  const C6 = { cx: C5.cx + Math.cos(a6) * d6, cz: C5.cz + Math.sin(a6) * d6, r: 20 };
+
+  // Phase 7: Final collapse
+  const C7 = { cx: C6.cx + Math.cos(a6 + 1.2) * 16, cz: C6.cz + Math.sin(a6 + 1.2) * 16, r: 0 };
+
+  if (elapsed < 45) {
+    return { r: C0.r, cx: C0.cx, cz: C0.cz, nextR: C1.r, nextCx: C1.cx, nextCz: C1.cz, phase: 1, isMoving: false, dps: 1 };
+  }
+  if (elapsed < 90) {
+    const u = (elapsed - 45) / 45;
+    return {
+      r: C0.r + (C1.r - C0.r) * u,
+      cx: C0.cx + (C1.cx - C0.cx) * u,
+      cz: C0.cz + (C1.cz - C0.cz) * u,
+      nextR: C1.r,
+      nextCx: C1.cx,
+      nextCz: C1.cz,
+      phase: 1,
+      isMoving: false,
+      dps: 1,
+    };
+  }
+  if (elapsed < 130) {
+    return { r: C1.r, cx: C1.cx, cz: C1.cz, nextR: C2.r, nextCx: C2.cx, nextCz: C2.cz, phase: 2, isMoving: false, dps: 2 };
+  }
+  if (elapsed < 170) {
+    const u = (elapsed - 130) / 40;
+    return {
+      r: C1.r + (C2.r - C1.r) * u,
+      cx: C1.cx + (C2.cx - C1.cx) * u,
+      cz: C1.cz + (C2.cz - C1.cz) * u,
+      nextR: C2.r,
+      nextCx: C2.cx,
+      nextCz: C2.cz,
+      phase: 2,
+      isMoving: false,
+      dps: 2,
+    };
+  }
+  if (elapsed < 205) {
+    return { r: C2.r, cx: C2.cx, cz: C2.cz, nextR: C3.r, nextCx: C3.cx, nextCz: C3.cz, phase: 3, isMoving: false, dps: 2 };
+  }
+  if (elapsed < 240) {
+    const u = (elapsed - 205) / 35;
+    return {
+      r: C2.r + (C3.r - C2.r) * u,
+      cx: C2.cx + (C3.cx - C2.cx) * u,
+      cz: C2.cz + (C3.cz - C2.cz) * u,
+      nextR: C3.r,
+      nextCx: C3.cx,
+      nextCz: C3.cz,
+      phase: 3,
+      isMoving: false,
+      dps: 2,
+    };
+  }
+  if (elapsed < 270) {
+    return { r: C3.r, cx: C3.cx, cz: C3.cz, nextR: C4.r, nextCx: C4.cx, nextCz: C4.cz, phase: 4, isMoving: false, dps: 4 };
+  }
+  if (elapsed < 300) {
+    const u = (elapsed - 270) / 30;
+    return {
+      r: C3.r + (C4.r - C3.r) * u,
+      cx: C3.cx + (C4.cx - C3.cx) * u,
+      cz: C3.cz + (C4.cz - C3.cz) * u,
+      nextR: C4.r,
+      nextCx: C4.cx,
+      nextCz: C4.cz,
+      phase: 4,
+      isMoving: false,
+      dps: 4,
+    };
+  }
+  // Phase 5: Moving zone 1
+  if (elapsed < 325) {
+    return { r: C4.r, cx: C4.cx, cz: C4.cz, nextR: C5.r, nextCx: C5.cx, nextCz: C5.cz, phase: 5, isMoving: true, dps: 8 };
+  }
+  if (elapsed < 360) {
+    const u = (elapsed - 325) / 35;
+    return {
+      r: C4.r + (C5.r - C4.r) * u,
+      cx: C4.cx + (C5.cx - C4.cx) * u,
+      cz: C4.cz + (C5.cz - C4.cz) * u,
+      nextR: C5.r,
+      nextCx: C5.cx,
+      nextCz: C5.cz,
+      phase: 5,
+      isMoving: true,
+      dps: 8,
+    };
+  }
+  // Phase 6: Moving zone 2
+  if (elapsed < 380) {
+    return { r: C5.r, cx: C5.cx, cz: C5.cz, nextR: C6.r, nextCx: C6.cx, nextCz: C6.cz, phase: 6, isMoving: true, dps: 10 };
+  }
+  if (elapsed < 410) {
+    const u = (elapsed - 380) / 30;
+    return {
+      r: C5.r + (C6.r - C5.r) * u,
+      cx: C5.cx + (C6.cx - C5.cx) * u,
+      cz: C5.cz + (C6.cz - C5.cz) * u,
+      nextR: C6.r,
+      nextCx: C6.cx,
+      nextCz: C6.cz,
+      phase: 6,
+      isMoving: true,
+      dps: 10,
+    };
+  }
+  // Phase 7: Final collapse
+  const uFinal = Math.min(1, (elapsed - 410) / 35);
+  return {
+    r: Math.max(0, C6.r + (C7.r - C6.r) * uFinal),
+    cx: C6.cx + (C7.cx - C6.cx) * uFinal,
+    cz: C6.cz + (C7.cz - C6.cz) * uFinal,
+    nextR: 0,
+    nextCx: C7.cx,
+    nextCz: C7.cz,
+    phase: 7,
+    isMoving: true,
+    dps: 10,
+  };
+}
+
+function computeStormRadius(match: MatchRoom, elapsed: number): number {
+  return computeStormDetails(match, elapsed).r;
 }
 
 function finishTriadMatch(io: SocketIOServer, match: MatchRoom, winnerId: string | null, reason: 'kills' | 'time') {
@@ -1228,14 +1401,21 @@ async function startServer() {
     for (const [matchId, match] of matches.entries()) {
       if (match.players.size === 0) continue;
       const elapsed = (now - match.startedAt) / 1000;
-      const isTriad = match.mode === 'triad';
-      const stormRadius = computeStormRadius(match, elapsed);
+      const st = computeStormDetails(match, elapsed);
       if (isTriad && !match.ended && elapsed >= 480) {
         finishTriadMatch(io, match, null, 'time');
       }
       io.to(`match:${matchId}`).emit('match:state', {
         t: elapsed,
-        stormRadius,
+        stormRadius: st.r,
+        stormCx: st.cx,
+        stormCz: st.cz,
+        nextR: st.nextR,
+        nextCx: st.nextCx,
+        nextCz: st.nextCz,
+        stormPhase: st.phase,
+        stormDps: st.dps,
+        stormMoving: st.isMoving,
         triadCountdown: isTriad ? Math.max(0, 5 - elapsed) : 0,
         triadRemaining: isTriad ? Math.max(0, 480 - elapsed) : 0,
         players: Array.from(match.players.values()),

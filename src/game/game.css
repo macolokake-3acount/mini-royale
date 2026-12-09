@@ -459,3 +459,154 @@ body.input-touch .hb-k{display:none}
 .md-priv-code-row small{color:#8fd6ff;font-size:10px}
 @media(max-width:650px){#busBanner{padding:5px 12px;gap:8px}#busBanner .bb-tag{font-size:12px}#busBanner .bb-time{font-size:14px;padding:4px 8px}}
 
+/* ================= CUADERNO MÁGICO DE DESAFÍOS (3D ANIMATED NOTEBOOK) ================= */
+#pn.mis{
+  top:0;left:0;right:0;bottom:0;border-radius:0;
+  padding:76px max(3vw,24px) 100px;
+  background:radial-gradient(circle at 50% 28%,#231952ee 0%,#110a2dee 65%,#08041bee 100%);
+  display:none;perspective:1400px;overflow-y:auto;overflow-x:hidden;
+}
+.nb-stage{
+  max-width:1160px;margin:0 auto;position:relative;
+  display:flex;flex-direction:column;align-items:center;
+}
+.nb-book{
+  width:100%;max-width:1020px;min-height:560px;position:relative;
+  transform-style:preserve-3d;transition:transform .7s cubic-bezier(.2,.8,.2,1);
+}
+.nb-closed{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:16px;cursor:pointer;padding:24px;
+}
+.nb-cover-card{
+  width:320px;height:430px;border-radius:18px;position:relative;overflow:hidden;
+  box-shadow:0 24px 60px rgba(0,0,0,.8),0 0 40px rgba(110,60,255,.35);
+  border:3px solid #d4af37;cursor:pointer;
+  transition:transform .35s ease,box-shadow .35s ease;
+  transform:rotateY(0deg);
+}
+.nb-cover-card:hover{
+  transform:translateY(-8px) scale(1.03) rotateY(-6deg);
+  box-shadow:0 30px 75px rgba(0,0,0,.9),0 0 55px rgba(138,92,255,.55);
+  border-color:#ffe27a;
+}
+.nb-cover-card img{
+  width:100%;height:100%;object-fit:cover;display:block;
+}
+.nb-cover-glow{
+  position:absolute;inset:0;
+  background:radial-gradient(circle at 50% 50%,rgba(168,85,247,.25) 0%,transparent 70%);
+  mix-blend-mode:screen;pointer-events:none;
+}
+.nb-open-btn{
+  background:linear-gradient(135deg,#ffe14a,#ff9800);color:#1a0f00;
+  border:0;border-radius:12px;padding:12px 28px;
+  font:900 16px/1 'Lilita One',system-ui,sans-serif;letter-spacing:1px;
+  cursor:pointer;box-shadow:0 8px 24px rgba(255,180,0,.45);
+  transition:transform .15s,filter .15s;
+}
+.nb-open-btn:hover{
+  transform:scale(1.05);filter:brightness(1.1);
+}
+.nb-spread{
+  width:100%;display:grid;grid-template-columns:310px 1fr;gap:20px;
+  background:linear-gradient(145deg,rgba(26,17,48,.92),rgba(14,8,28,.96));
+  border:2px solid rgba(168,85,247,.4);border-radius:18px;
+  padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.7),0 0 35px rgba(168,85,247,.22);
+  animation:nbFlipIn .55s cubic-bezier(.16,1,.3,1) forwards;
+}
+@keyframes nbFlipIn{
+  from{opacity:0;transform:scale(.92) rotateY(18deg)}
+  to{opacity:1;transform:scale(1) rotateY(0deg)}
+}
+.nb-left-page{
+  display:flex;flex-direction:column;gap:14px;
+  background:rgba(255,255,255,.04);border-radius:14px;
+  padding:18px;border:1px solid rgba(255,255,255,.08);
+}
+.nb-left-cover-thumb{
+  width:100%;aspect-ratio:3/4;border-radius:12px;overflow:hidden;
+  border:2px solid rgba(212,175,55,.6);position:relative;
+}
+.nb-left-cover-thumb img{
+  width:100%;height:100%;object-fit:cover;
+}
+.nb-close-book{
+  background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);
+  color:#fff;border-radius:8px;padding:8px 12px;font:800 12px system-ui;
+  cursor:pointer;transition:background .15s;
+}
+.nb-close-book:hover{background:rgba(255,255,255,.2)}
+@media(max-width:880px){
+  .nb-spread{grid-template-columns:1fr}
+  .nb-left-cover-thumb{display:none}
+}
+
+/* ================= VESTUARIO INTERACTIVO (3D LOCKERS CORRIDOR) ================= */
+.lock-hall{
+  display:flex;flex-direction:column;gap:18px;margin-bottom:18px;
+}
+.lock-row{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:14px;
+}
+.lock-pod{
+  position:relative;height:210px;border-radius:12px;
+  background:linear-gradient(180deg,#1e293b 0%,#0f172a 100%);
+  border:2px solid #334155;overflow:hidden;cursor:pointer;
+  transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease;
+  perspective:600px;
+}
+.lock-pod:hover{
+  transform:translateY(-4px);border-color:#38bdf8;
+  box-shadow:0 12px 30px rgba(56,189,248,.3);
+}
+.lock-pod.active{
+  border-color:#ffe14a;box-shadow:0 0 25px rgba(255,225,74,.4);
+}
+.lock-door{
+  position:absolute;inset:0;background:linear-gradient(180deg,#1e3a8a 0%,#0f172a 100%);
+  border-radius:10px;display:flex;flex-direction:column;align-items:center;
+  justify-content:space-between;padding:12px 8px;
+  transform-origin:left center;transition:transform .55s cubic-bezier(.2,.8,.2,1);
+  box-shadow:inset 0 0 20px rgba(0,0,0,.6);z-index:2;
+}
+.lock-pod.open .lock-door{
+  transform:rotateY(-112deg);
+}
+.lock-door-vents{
+  width:60%;display:flex;flex-direction:column;gap:3px;
+}
+.lock-door-vents span{
+  display:block;height:3px;background:rgba(0,0,0,.5);border-radius:2px;
+}
+.lock-tag{
+  background:#ffe14a;color:#0f172a;font:900 12px/1 'Lilita One',system-ui;
+  padding:3px 8px;border-radius:4px;letter-spacing:1px;
+}
+.lock-icon{
+  font-size:32px;filter:drop-shadow(0 2px 8px rgba(0,0,0,.6));
+}
+.lock-name{
+  font:900 12px/1.2 system-ui;letter-spacing:.6px;text-align:center;color:#e2e8f0;
+}
+.lock-handle{
+  width:8px;height:24px;background:#94a3b8;border-radius:3px;
+  position:absolute;right:8px;top:50%;transform:translateY(-50%);
+  box-shadow:0 2px 4px rgba(0,0,0,.6);
+}
+.lock-inside{
+  position:absolute;inset:0;background:radial-gradient(circle at 50% 60%,rgba(56,189,248,.25) 0%,#090d16 85%);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:8px;z-index:1;
+}
+.lock-inside-glow{
+  position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,225,74,.25),transparent);
+  opacity:0;transition:opacity .4s ease;
+}
+.lock-pod.open .lock-inside-glow{
+  opacity:1;
+}
+.lock-inside-preview{
+  width:64px;height:64px;object-fit:contain;
+}
+
